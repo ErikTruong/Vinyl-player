@@ -1,0 +1,121 @@
+# Vinyl Player — Project Log
+
+A running record of decisions, research, and work on this project. Newest entries
+at the bottom. Written so a future engineer (human or AI) can pick this up cold.
+
+Conventions for future agents: keep entries dated, keep decisions with their
+*why*, never record secrets here (client ID is public by design; refresh tokens,
+secrets, and passwords never belong in this file).
+
+---
+
+## 2026-12-09 — Feasibility research (no code yet)
+
+**Goal (owner's words):** an iPhone app, side-loaded, no paid Apple Developer
+account and no Mac. Connects to Spotify: shows what's playing, search and
+playlists, and a vinyl-record UI — record spins, needle drops on play, needle
+drifts toward center as the song progresses, and **dragging the needle between
+center and rim is the seek control**. Custom vinyl label generated from the
+playing track's cover art. Owner's device: foldable "iPhone Duo" (iOS 26-era),
+plus a Linux desktop (this repo's dev box) and a Windows dual-boot.
+
+### Spotify platform constraints (verified against live docs, Dec 2026)
+- Spotify dev access is tiered: **Development Mode** (individuals) vs
+  **Extended Quota Mode** (orgs only, 250k+ MAU — unreachable for us).
+- Feb 2026 dev-mode rules: Premium account required, 1 client ID per developer,
+  ≤5 allowlisted users, reduced endpoint set.
+- Checked the Feb 2026 endpoint list: **everything this app needs survived** —
+  `GET /me/player`, `GET /me/player/currently-playing`, play/pause/skip,
+  **`PUT /me/player/seek`**, queue, `GET /search`, playlists.
+- The iOS SDK (App Remote) auth is subject to the same user caps; deferred to
+  roadmap in favor of plain Web API (simpler CI, no binary SDK in repo).
+- Dev terms: personal-use SDAs explicitly licensed (III.1.a); **90-day
+  inactivity** can revoke access (IX.8.5) — use the app occasionally; PKCE
+  required, **no client secret in a public repo** (Appendix A.3).
+
+### Sideloading constraints (verified, late 2026)
+- Free Apple ID: 7-day signing, 3 concurrent sideloaded apps, 10 App IDs/week.
+  SideStore auto-refreshes on-device over Wi-Fi; Sideloadly (Windows/Mac) does
+  the initial install. Developer Mode must be ON on the iPhone.
+- TrollStore-class permanent unlocks don't exist on current iOS.
+
+### Build pipeline (the no-Mac answer)
+- GitHub **public repo** → GitHub Actions `macos-15` runner (free & unlimited on
+  public repos) → `xcodegen generate` → `xcodebuild` with `CODE_SIGNING_ALLOWED=NO`
+  → unsigned `.ipa` artifact → Sideloadly on the Windows partition signs with the
+  free Apple ID → SideStore keeps it alive.
+- Rejected: macOS VM on Linux (EULA violation, slow), Linux cross-compilers
+  (don't exist for UIKit/SwiftUI), cloud Mac rental (pointless vs free CI).
+- **Total cash cost: $0.** (Owner is on Spotify Basic Family — see test below.)
+
+## 2026-12-09 — The decisive live test: Basic Family passes dev mode
+
+- Registered Spotify dev app **"Vinyl Player"** (owner: ErikTruong).
+  Client ID `0b23644d04d141f291711d566704d067` (public value). Redirect URI
+  `vinylplayer://callback` (+ a temporary webhook.site capture URI used for the
+  OAuth test; expires on its own).
+- Ran a full PKCE authorization-code flow (verifier never left the dev box;
+  code captured via webhook.site and exchanged locally).
+- Results: token issued ✅ · `GET /me` → 200 (user "Mochi", `product: null`) ✅ ·
+  `GET /me/player` → 204 (endpoint live, no active session) ✅.
+- **Conclusion: the Basic Family account works in Development Mode. Project
+  cost stays $0.**
+- Refresh token stored at `/home/mochi1/.vinyl-player-secrets.json` (chmod 600,
+  deliberately outside both the repo and the Cloud Files share).
+
+## 2026-12-09 — v0.1 codebase (commit f2a2049)
+
+**Stack decisions:**
+- **Native SwiftUI** (iOS 16+), no third-party packages — everything is
+  hand-rolled so CI has zero dependency setup.
+- **XcodeGen**: `project.yml` is the source of truth; `.xcodeproj` generated on
+  CI, never committed.
+- **Web API only** (poll 1s) instead of the iOS SDK — App Remote deferred to
+  roadmap. Bundle ID: `com.eriktruong.vinylplayer` (must be added in the Spotify
+  dashboard before auth works from the app).
+- Auth: PKCE public-client via `ASWebAuthenticationSession`; tokens in Keychain;
+  auto-refresh 90s before expiry.
+
+**Layout:**
+```
+project.yml                      XcodeGen spec
+.github/workflows/build.yml      CI: xcodegen → xcodebuild (unsigned) → IPA artifact
+Sources/VinylPlayer/
+  App/            entry point, Config (client ID, scopes, redirect)
+  Services/       AuthManager (PKCE+Keychain), SpotifyService (Web API), errors
+  Models/         Codable subset of Spotify payloads
+  ViewModels/     PlayerViewModel: polling, smoothed progress, spin accumulator,
+                  scrub debounce (preview while dragging, seek on release)
+  Views/          VinylStage (record+grooves+album-art label, tonearm, drag-seek),
+                  Controls, Search, Playlists, Root/tabs/login/settings
+```
+
+**Design details worth remembering:**
+- Vinyl spins at 33⅓ RPM (200°/s) via a monotonic angle accumulator anchored on
+  play/pause transitions — pausing freezes the angle, resuming continues it.
+- Tonearm geometry: pivot at record's upper-right; stylus radius interpolates
+  0.92R→0.18R with track fraction; parked position outside the rim; needle-drop
+  is an eased animation triggered by `hasSession` flipping.
+- Scrub: drag maps touch radius → fraction → ms preview; `PUT /me/player/seek`
+  fires once on release (rate-limit friendly).
+- Progress is interpolated between 1s polls (`progress_ms + elapsed`) so the
+  needle and timestamps move smoothly.
+- No active Spotify device → friendly message + "Open Spotify" button
+  (Web API cannot cold-start playback; a session must exist).
+
+**Known unverified:** no Swift toolchain on the Linux dev box — first CI run is
+the real compile test. Expect possible small fixes (Swift version drift on the
+runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
+
+**Secrets hygiene:** `.gitignore` covers `*secrets*.json`; refresh token lives at
+`/home/mochi1/.vinyl-player-secrets.json`, outside repo and cloud share.
+
+## Next steps (owner)
+1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
+2. GitHub device-flow auth (`gh`), create **public** repo, push.
+3. First CI build → download artifact → Sideloadly (Windows boot) → install.
+4. On-device feedback loop: needle feel, spin speed, foldable layout pass.
+
+## Roadmap
+- App Remote (push state instead of polling), label theming, queue view,
+  foldable-aware layout, maybe SideStore auto-refresh docs polish.
