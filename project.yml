@@ -1,0 +1,39 @@
+name: VinylPlayer
+options:
+  bundleIdPrefix: com.eriktruong
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  VinylPlayer:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eriktruong.vinylplayer
+        PRODUCT_NAME: Vinyl Player
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: Vinyl Player
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.eriktruong.vinylplayer
+            CFBundleURLSchemes:
+              - vinylplayer
+        LSApplicationQueriesSchemes:
+          - spotify
+        ITSAppUsesNonExemptEncryption: false
