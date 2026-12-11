@@ -6,9 +6,10 @@ enum Config {
     static let redirectURI = "vinylplayer://callback"
     static let callbackScheme = "vinylplayer"
     // v0.3 added playlist-modify scopes (Add to Playlist…). Spotify's Feb-2026
-    // /items endpoint needs BOTH modify scopes (community-confirmed). Users who
-    // signed in before v0.3 must sign out and back in ONCE — Spotify never
-    // widens scopes on a refresh token.
-    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-modify-private playlist-modify-public user-library-read"
+    // /items endpoint needs BOTH modify scopes (community-confirmed). v0.3.2
+    // added user-read-private (search market=from_token). Users who signed in
+    // before must sign out and back in ONCE — Spotify never widens scopes on a
+    // refresh token.
+    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-private playlist-read-private playlist-modify-private playlist-modify-public user-library-read"
     static let keychainService = "com.eriktruong.vinylplayer"
 }

@@ -56,11 +56,20 @@ struct SpotifyService {
 
     /// Search decodes tracks and playlists independently: a broken playlist
     /// entry can no longer wipe out the track results (v0.3 spinner fix).
+    /// v0.3.2 field fix: dev-mode apps cap search at limit=10 (20 → 400
+    /// "Invalid limit"), and market=from_token needs user-read-private —
+    /// without it every search 403'd. Retry without market as a safety net.
     func search(_ query: String) async throws -> SearchResults {
-        guard let data = try await requestData(
-            .GET, "/search",
-            query: ["q": query, "type": "track,playlist", "limit": "20", "market": "from_token"])
-        else { return .empty }
+        let base: [String: String] = ["q": query, "type": "track,playlist", "limit": "10"]
+        var data: Data?
+        do {
+            var q = base
+            q["market"] = "from_token"
+            data = try await requestData(.GET, "/search", query: q)
+        } catch SpotifyError.http(403, _) {
+            data = try await requestData(.GET, "/search", query: base)
+        }
+        guard let data else { return .empty }
         let obj = SpotifyJSON.object(from: data)
         return SearchResults(
             tracks: SpotifyJSON.items(Track.self, in: dict(obj["tracks"])),

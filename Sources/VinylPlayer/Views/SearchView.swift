@@ -12,7 +12,6 @@ struct SearchView: View {
 
     @State private var query = ""
     @State private var results: SearchResults?
-    @State private var scope = 0          // 0 tracks, 1 playlists
     @State private var loading = false
     @State private var errorText: String?
     @State private var searchTask: Task<Void, Never>?
@@ -21,31 +20,20 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             VStack {
-                Picker("", selection: $scope) {
-                    Text("Tracks").tag(0)
-                    Text("Playlists").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-
+                // v0.3.2: the Tracks/Playlists tab picker was removed by
+                // request — search now shows songs directly.
                 List {
                     if let errorText {
                         Text(errorText)
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
-                    if scope == 0 {
-                        ForEach(results?.tracks ?? []) { track in
-                            Button { vm.play(uri: track.uri) } label: {
-                                TrackRow(track: track)
-                            }
-                            .buttonStyle(.plain)
-                            .trackActions(track) { addToPlaylistTrack = $0 }
+                    ForEach(results?.tracks ?? []) { track in
+                        Button { vm.play(uri: track.uri) } label: {
+                            TrackRow(track: track)
                         }
-                    } else {
-                        ForEach(results?.playlists ?? []) { pl in
-                            NavigationLink(value: pl) { PlaylistRow(playlist: pl) }
-                        }
+                        .buttonStyle(.plain)
+                        .trackActions(track) { addToPlaylistTrack = $0 }
                     }
                     if loading { HStack { Spacer(); ProgressView(); Spacer() } }
                 }
@@ -54,9 +42,6 @@ struct SearchView: View {
                         Text("Search for songs, artists or albums")
                             .foregroundStyle(.secondary)
                     }
-                }
-                .navigationDestination(for: Playlist.self) { pl in
-                    PlaylistDetailView(playlist: pl)
                 }
             }
             .navigationTitle("Search")

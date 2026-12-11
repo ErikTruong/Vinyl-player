@@ -1,47 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// Home empty state (hasSession == false, v0.3): instead of a dead screen,
-/// offer the user's playlists — tapping one starts its context on the active
-/// Spotify device via PUT /me/player/play {"context_uri": ...} (no device_id;
-/// Spotify routes it). Free-account / no-device errors land in
-/// vm.statusMessage (shown by ControlsView) and self-clear after ~8 s.
+/// Home empty state (hasSession == false, v0.3.2). Spotify's Web API can only
+/// command a device that is already active — there is no API to wake one, so
+/// "open Spotify once" is unavoidable (MD Vinyl has the same wall). Per owner
+/// request the playlist launcher is gone; this is just the direct route.
 struct StartMusicPanel: View {
-    @EnvironmentObject var vm: PlayerViewModel
-    @EnvironmentObject var auth: AuthManager
-
-    @State private var playlists: [Playlist] = []
-    @State private var loading = false
-    @State private var error: String?
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Start the music")
                 .font(.headline)
-            Text("Pick a playlist to start it on your active Spotify device. Free accounts: open Spotify once first, then tap here.")
+            Text("Spotify only takes commands from a device that is already awake. Open Spotify once, press play on anything, and the turntable takes over from there.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            if let error {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
-
-            if loading && playlists.isEmpty {
-                HStack { Spacer(); ProgressView(); Spacer() }
-                    .padding(.vertical, 8)
-            }
-
-            ForEach(playlists.prefix(6)) { pl in
-                Button { vm.play(contextUri: pl.uri) } label: {
-                    PlaylistRow(playlist: pl)
-                        .padding(.vertical, 2)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
 
             HStack {
                 Button {
@@ -59,15 +31,6 @@ struct StartMusicPanel: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Spacer()
-                if !playlists.isEmpty {
-                    Button {
-                        error = nil
-                        Task { await load() }
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                            .font(.subheadline)
-                    }
-                }
             }
         }
         .padding(14)
@@ -79,18 +42,5 @@ struct StartMusicPanel: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(Color(white: 0.22), lineWidth: 1)
         )
-        .task { await load() }
-    }
-
-    private func load() async {
-        loading = true
-        defer { loading = false }
-        do {
-            playlists = try await auth.makeService().myPlaylists()
-        } catch SpotifyError.http(403, _) {
-            error = "Sign out and in again to grant new permissions."
-        } catch {
-            self.error = error.localizedDescription
-        }
     }
 }

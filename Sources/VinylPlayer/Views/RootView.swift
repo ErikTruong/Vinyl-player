@@ -141,8 +141,8 @@ struct VinylScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             ControlsView(vm: vm)
-            // v0.3: no dead screen when nothing is playing — offer playlists
-            // so the app itself can start the music.
+            // v0.3.2: no dead screen when nothing is playing — Spotify needs
+            // an awake device, so offer the direct route there.
             if !vm.hasSession {
                 StartMusicPanel()
                     .padding(.horizontal, 4)
