@@ -209,7 +209,7 @@ final class PlayerViewModel: ObservableObject {
         guard let ctx = context,
               let id = ctx.spotifyID,
               ctx.isPlaylist || ctx.isAlbum,
-              queueItems.isEmpty || !queueHasCurrent
+              queueItems.isEmpty   // context list is only the fallback (v0.3.6)
         else { return }
         // Same context: retry at most every 30 s (covers empty/failing lists).
         if id == lastContextFetch, Date().timeIntervalSince(lastContextFetchAt) < 30 { return }
