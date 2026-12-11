@@ -21,6 +21,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eriktruong.vinylplayer
         PRODUCT_NAME: Vinyl Player
+        # v0.3: wire the generated icon catalog (Sources/VinylPlayer/Assets.xcassets)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_CFBundleDisplayName: Vinyl Player
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

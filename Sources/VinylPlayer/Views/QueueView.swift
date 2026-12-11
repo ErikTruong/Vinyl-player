@@ -4,15 +4,18 @@ import SwiftUI
 
 struct QueueView: View {
     @EnvironmentObject var vm: PlayerViewModel
+    @State private var addToPlaylistTrack: Track?
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(vm.queueItems) { track in
+                // v0.3: upNextItems falls back to the playing playlist/album
+                // when /me/player/queue is empty (common on free accounts).
+                ForEach(vm.upNextItems) { track in
                     let isCurrent = track.id == vm.track?.id
                     Button { vm.playFromQueue(uri: track.uri) } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(url: track.album.bestImage)
+                            ArtworkView(url: track.artworkURL)
                                 .frame(width: 46, height: 46)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                             VStack(alignment: .leading, spacing: 2) {
@@ -33,6 +36,7 @@ struct QueueView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .trackActions(track) { addToPlaylistTrack = $0 }
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: 10)
                             .fill(isCurrent ? Color.orange.opacity(0.14) : Color.clear)
@@ -40,14 +44,19 @@ struct QueueView: View {
                 }
             }
             .overlay {
-                if vm.queueItems.isEmpty {
-                    Text("Queue is empty — play something in Spotify first")
+                if vm.upNextItems.isEmpty {
+                    Text("Nothing queued — start a playlist from the Library tab")
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
                 }
             }
             .navigationTitle("Queue")
             .refreshable { await vm.refreshQueue() }
             .task { await vm.refreshQueue() }
+            .sheet(item: $addToPlaylistTrack) { track in
+                AddToPlaylistSheet(track: track)
+            }
         }
     }
 }
@@ -57,20 +66,13 @@ struct QueueView: View {
 struct UpNextPanel: View {
     @ObservedObject var vm: PlayerViewModel
     @State private var mode = 0   // 0 = Queue, 1 = Playlist (default Queue)
+    @State private var addToPlaylistTrack: Track?
 
-    /// Queue mode: upcoming order starting at the current track.
-    /// Playlist mode: full context list in original order — approximated with
-    /// queueItems in original order while context tracks are unavailable.
+    /// Queue mode: upcoming order starting at the current track (context
+    /// fallback included via vm.upNextItems). Playlist mode: the same source
+    /// in original order, unrotated.
     private var displayItems: [Track] {
-        let items = vm.queueItems
-        guard !items.isEmpty else { return [] }
-        if mode == 0 {
-            if let idx = items.firstIndex(where: { $0.id == vm.track?.id }) {
-                return Array(items[idx...])
-            }
-            return items
-        }
-        return items
+        mode == 0 ? vm.upNextItems : vm.upNextSource
     }
 
     var body: some View {
@@ -94,7 +96,7 @@ struct UpNextPanel: View {
                         let isCurrent = track.id == vm.track?.id
                         Button { vm.playFromQueue(uri: track.uri) } label: {
                             HStack(spacing: 8) {
-                                ArtworkView(url: track.album.bestImage)
+                                ArtworkView(url: track.artworkURL)
                                     .frame(width: 38, height: 38)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                 VStack(alignment: .leading, spacing: 2) {
@@ -121,6 +123,7 @@ struct UpNextPanel: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .trackActions(track) { addToPlaylistTrack = $0 }
                     }
                 }
             }
@@ -132,6 +135,9 @@ struct UpNextPanel: View {
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .center)
             }
+            .sheet(item: $addToPlaylistTrack) { track in
+                AddToPlaylistSheet(track: track)
+            }
         }
     }
 }
@@ -142,11 +148,12 @@ struct MiniQueueStrip: View {
     @ObservedObject var vm: PlayerViewModel
 
     /// Next tracks after the current one (mockup shows ~6 upcoming).
+    /// upNextItems starts at the current track, so drop its first element.
     private var nextItems: [Track] {
-        let items = vm.queueItems
+        let items = vm.upNextItems
         guard !items.isEmpty else { return [] }
-        if let idx = items.firstIndex(where: { $0.id == vm.track?.id }) {
-            return Array(items.dropFirst(idx + 1).prefix(8))
+        if items.first?.id == vm.track?.id {
+            return Array(items.dropFirst().prefix(8))
         }
         return Array(items.prefix(8))
     }
@@ -157,7 +164,7 @@ struct MiniQueueStrip: View {
                 ForEach(nextItems) { track in
                     Button { vm.playFromQueue(uri: track.uri) } label: {
                         VStack(spacing: 3) {
-                            ArtworkView(url: track.album.bestImage)
+                            ArtworkView(url: track.artworkURL)
                                 .frame(width: 56, height: 56)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                             Text(track.name)

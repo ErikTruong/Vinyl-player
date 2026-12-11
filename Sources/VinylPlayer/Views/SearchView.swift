@@ -14,7 +14,9 @@ struct SearchView: View {
     @State private var results: SearchResults?
     @State private var scope = 0          // 0 tracks, 1 playlists
     @State private var loading = false
+    @State private var errorText: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var addToPlaylistTrack: Track?   // drives the sheet(item:)
 
     var body: some View {
         NavigationStack {
@@ -27,19 +29,31 @@ struct SearchView: View {
                 .padding(.horizontal)
 
                 List {
+                    if let errorText {
+                        Text(errorText)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                     if scope == 0 {
-                        ForEach(results?.tracks.items ?? []) { track in
+                        ForEach(results?.tracks ?? []) { track in
                             Button { vm.play(uri: track.uri) } label: {
                                 TrackRow(track: track)
                             }
                             .buttonStyle(.plain)
+                            .trackActions(track) { addToPlaylistTrack = $0 }
                         }
                     } else {
-                        ForEach(results?.playlists.items ?? []) { pl in
+                        ForEach(results?.playlists ?? []) { pl in
                             NavigationLink(value: pl) { PlaylistRow(playlist: pl) }
                         }
                     }
                     if loading { HStack { Spacer(); ProgressView(); Spacer() } }
+                }
+                .overlay {
+                    if results == nil && !loading && errorText == nil {
+                        Text("Search for songs, artists or albums")
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .navigationDestination(for: Playlist.self) { pl in
                     PlaylistDetailView(playlist: pl)
@@ -50,19 +64,47 @@ struct SearchView: View {
             .onChange(of: query) { _ in
                 searchTask?.cancel()
                 let q = query.trimmingCharacters(in: .whitespaces)
-                guard q.count >= 2 else { results = nil; loading = false; return }
+                guard q.count >= 2 else { results = nil; loading = false; errorText = nil; return }
                 searchTask = Task {
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     guard !Task.isCancelled else { return }
                     loading = true
-                    defer { if !Task.isCancelled { loading = false } }
+                    errorText = nil
+                    // v0.3: the spinner must ALWAYS clear, even on cancel or
+                    // error — a stuck spinner was the field-report complaint.
+                    defer { loading = false }
                     do {
                         let svc = try await auth.makeService()
                         let r = try await svc.search(q)
-                        if !Task.isCancelled { results = r }
-                    } catch { }
+                        guard !Task.isCancelled else { return }
+                        results = r
+                    } catch is CancellationError {
+                        // superseded by a newer query — stay quiet
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        errorText = friendlySearchError(error)
+                    }
                 }
             }
+            .sheet(item: $addToPlaylistTrack) { track in
+                AddToPlaylistSheet(track: track)
+                    .environmentObject(auth)
+                    .environmentObject(vm)
+            }
+        }
+    }
+
+    /// Never show a raw decoding/API dump to the user.
+    private func friendlySearchError(_ error: Error) -> String {
+        switch error {
+        case SpotifyError.premiumRequired:
+            return SpotifyError.premiumRequired.errorDescription ?? "Playback is blocked."
+        case SpotifyError.unauthorized:
+            return "Spotify session expired — sign in again."
+        case SpotifyError.noActiveDevice:
+            return SpotifyError.noActiveDevice.errorDescription ?? "No active device."
+        default:
+            return "Search failed — check your connection and try again."
         }
     }
 }
@@ -71,7 +113,7 @@ struct TrackRow: View {
     let track: Track
     var body: some View {
         HStack(spacing: 12) {
-            ArtworkView(url: track.album.bestImage)
+            ArtworkView(url: track.artworkURL)
                 .frame(width: 46, height: 46)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
@@ -107,6 +149,8 @@ struct PlaylistDetailView: View {
     @EnvironmentObject var auth: AuthManager
     let playlist: Playlist
     @State private var tracks: [Track] = []
+    @State private var loadError: String?
+    @State private var addToPlaylistTrack: Track?
 
     var body: some View {
         List {
@@ -119,11 +163,16 @@ struct PlaylistDetailView: View {
             .buttonStyle(.plain)
             .disabled(tracks.isEmpty)
 
+            if let loadError {
+                Text(loadError).font(.footnote).foregroundStyle(.red)
+            }
+
             ForEach(tracks) { track in
                 Button { vm.play(playlist: playlist, startingAt: track.uri) } label: {
                     TrackRow(track: track)
                 }
                 .buttonStyle(.plain)
+                .trackActions(track) { addToPlaylistTrack = $0 }
             }
         }
         .navigationTitle(playlist.name)
@@ -132,9 +181,25 @@ struct PlaylistDetailView: View {
             do {
                 let svc = try await auth.makeService()
                 tracks = try await svc.playlistItems(playlist.id)
+            } catch SpotifyError.http(403, _) {
+                loadError = "Sign out and in again to grant new permissions."
             } catch {
-                // leave list empty; pull-to-retry by re-navigating
+                loadError = "Couldn't load this playlist — pull down and re-open to retry."
             }
+        }
+        .refreshable {
+            do {
+                let svc = try await auth.makeService()
+                tracks = try await svc.playlistItems(playlist.id)
+                loadError = nil
+            } catch {
+                loadError = "Couldn't load this playlist — try again."
+            }
+        }
+        .sheet(item: $addToPlaylistTrack) { track in
+            AddToPlaylistSheet(track: track)
+                .environmentObject(auth)
+                .environmentObject(vm)
         }
     }
 }

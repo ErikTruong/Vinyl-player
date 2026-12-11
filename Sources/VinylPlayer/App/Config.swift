@@ -5,6 +5,9 @@ enum Config {
     static let clientID = "0b23644d04d141f291711d566704d067"
     static let redirectURI = "vinylplayer://callback"
     static let callbackScheme = "vinylplayer"
-    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private user-library-read"
+    // v0.3 added `playlist-modify-private` (Add to Playlist…). Users who signed
+    // in before v0.3 must sign out and back in ONCE to grant the new scope —
+    // Spotify never widens scopes on a refresh token.
+    static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-modify-private user-library-read"
     static let keychainService = "com.eriktruong.vinylplayer"
 }

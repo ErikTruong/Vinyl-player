@@ -38,7 +38,7 @@ struct LoginView: View {
                 .foregroundStyle(.orange)
             Text("Vinyl Player")
                 .font(.largeTitle.bold())
-            Text("A record-player skin for Spotify.\nRequires Spotify running in the background.")
+            Text("A record-player skin for Spotify.\nStart a playlist here, or open Spotify and play anything.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -123,14 +123,14 @@ struct VinylScreen: View {
                 .ignoresSafeArea()
         )
         .animation(.easeInOut(duration: 0.5), value: tintStore.tint)
-        .onChange(of: vm.track?.album.bestImage) { newURL in
+        .onChange(of: vm.track?.artworkURL) { newURL in
             tintStore.update(for: newURL, enabled: settings.tintEnabled)
         }
         .onChange(of: settings.tintEnabled) { enabled in
-            tintStore.update(for: vm.track?.album.bestImage, enabled: enabled)
+            tintStore.update(for: vm.track?.artworkURL, enabled: enabled)
         }
         .onAppear {
-            tintStore.update(for: vm.track?.album.bestImage, enabled: settings.tintEnabled)
+            tintStore.update(for: vm.track?.artworkURL, enabled: settings.tintEnabled)
         }
     }
 
@@ -141,7 +141,13 @@ struct VinylScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             ControlsView(vm: vm)
-                .padding(.bottom, 12)
+            // v0.3: no dead screen when nothing is playing — offer playlists
+            // so the app itself can start the music.
+            if !vm.hasSession {
+                StartMusicPanel()
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 4)
+            }
         }
     }
 }
@@ -203,7 +209,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.2")
+                    LabeledContent("App", value: "Vinyl Player 0.3")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }
@@ -243,7 +249,7 @@ struct SettingsView: View {
                                    center: UnitPoint(x: 0.38, y: 0.32), startRadius: 0, endRadius: 34)
                 )
             case RecordStyle.pictureKey:
-                if let art = vm.track?.album.bestImage {
+                if let art = vm.track?.artworkURL {
                     // picture disc preview uses the current cover when known
                     ArtworkView(url: art).clipShape(Circle())
                 } else {

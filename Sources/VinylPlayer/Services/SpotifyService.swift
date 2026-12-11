@@ -1,13 +1,18 @@
 import Foundation
 
 /// Thin async client over the Spotify Web API (dev-mode endpoints verified Dec 2026).
+///
+/// v0.3: every list endpoint decodes through `SpotifyJSON.items` (element-by-
+/// element, skipping bad entries) so one odd queue item or nullable field can
+/// never poison the whole response.
 struct SpotifyService {
     let token: String
 
     // MARK: - Player
 
     func playerState() async throws -> PlayerState? {
-        try await request(.GET, "/me/player")
+        guard let data = try await requestData(.GET, "/me/player") else { return nil }
+        return try JSONDecoder().decode(PlayerState.self, from: data)
     }
 
     func play(uri: String? = nil) async throws {
@@ -30,43 +35,91 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/seek", query: ["position_ms": String(max(0, ms))])
     }
 
-    /// GET /me/player/queue — upcoming tracks ({"items": [track, ...]}).
-    /// Queue items may carry `"id": null`; Track.id falls back to uri.
+    /// GET /me/player/queue — upcoming tracks (lossy: free accounts sometimes
+    /// queue non-track objects; those entries are skipped). Often returns an
+    /// EMPTY items array on free accounts even during playback — the VM falls
+    /// back to the player context in that case.
     func playerQueue(limit: Int = 30) async throws -> [Track] {
-        let r: Paging<Track>? = try await request(
+        guard let data = try await requestData(
             .GET, "/me/player/queue", query: ["limit": String(limit)])
-        return r?.items ?? []
+        else { return [] }
+        return SpotifyJSON.items(Track.self, from: data)
+    }
+
+    /// POST /me/player/queue?uri=... — works on free accounts (unlike
+    /// play-with-uri, which 403s PREMIUM_REQUIRED on mobile).
+    func queueAdd(uri: String) async throws {
+        try await requestVoid(.POST, "/me/player/queue", query: ["uri": uri])
     }
 
     // MARK: - Browse
 
+    /// Search decodes tracks and playlists independently: a broken playlist
+    /// entry can no longer wipe out the track results (v0.3 spinner fix).
     func search(_ query: String) async throws -> SearchResults {
-        let r: SearchResults? = try await request(
+        guard let data = try await requestData(
             .GET, "/search",
             query: ["q": query, "type": "track,playlist", "limit": "20", "market": "from_token"])
-        return r ?? SearchResults(tracks: .init(items: []), playlists: .init(items: []))
+        else { return .empty }
+        let obj = SpotifyJSON.object(from: data)
+        return SearchResults(
+            tracks: SpotifyJSON.items(Track.self, in: dict(obj["tracks"])),
+            playlists: SpotifyJSON.items(Playlist.self, in: dict(obj["playlists"]))
+        )
     }
 
     func myPlaylists() async throws -> [Playlist] {
-        let r: Paging<Playlist>? = try await request(.GET, "/me/playlists", query: ["limit": "50"])
-        return r?.items ?? []
+        guard let data = try await requestData(.GET, "/me/playlists", query: ["limit": "50"])
+        else { return [] }
+        return SpotifyJSON.items(Playlist.self, from: data)
     }
 
     func playlistItems(_ playlistID: String) async throws -> [Track] {
-        let r: Paging<PlaylistItem>? = try await request(
+        guard let data = try await requestData(
             .GET, "/playlists/\(playlistID)/tracks", query: ["limit": "100"])
-        return (r?.items ?? []).compactMap(\.track)
+        else { return [] }
+        return SpotifyJSON.items(PlaylistItem.self, from: data).compactMap(\.track)
     }
 
-    private struct PlaylistItem: Codable { let track: Track? }
+    /// GET /albums/{id}/tracks — simplified track objects (no nested album);
+    /// Track's lenient decoder fills the gaps.
+    func albumItems(_ albumID: String) async throws -> [Track] {
+        guard let data = try await requestData(
+            .GET, "/albums/\(albumID)/tracks", query: ["limit": "100"])
+        else { return [] }
+        return SpotifyJSON.items(Track.self, from: data)
+    }
+
+    /// POST /playlists/{id}/tracks — needs the playlist-modify-private scope
+    /// (added v0.3; users must sign out/in once to grant it).
+    func addToPlaylist(playlistId: String, uri: String) async throws {
+        try await requestVoid(.POST, "/playlists/\(playlistId)/tracks", query: ["uris": uri])
+    }
+
+    private struct PlaylistItem: Codable {
+        let track: Track?
+
+        private enum CodingKeys: String, CodingKey { case track }
+
+        init(from decoder: Decoder) throws {
+            track = try decoder.container(keyedBy: CodingKeys.self)
+                .lenientOptional(Track.self, .track)
+        }
+    }
+
+    private func dict(_ value: Any?) -> [String: Any] {
+        value as? [String: Any] ?? [:]
+    }
 
     // MARK: - Plumbing
 
     private enum Method: String { case GET, POST, PUT }
 
-    private func request<T: Decodable>(_ method: Method, _ path: String,
-                                       query: [String: String] = [:],
-                                       body: [String: Any]? = nil) async throws -> T? {
+    /// Single choke point for auth + status handling; returns raw body (nil on
+    /// 204/empty) so callers can decode lossily when the payload is volatile.
+    private func requestData(_ method: Method, _ path: String,
+                             query: [String: String] = [:],
+                             body: [String: Any]? = nil) async throws -> Data? {
         guard var comps = URLComponents(string: "https://api.spotify.com/v1" + path) else {
             throw SpotifyError.network("bad URL")
         }
@@ -83,12 +136,20 @@ struct SpotifyService {
         switch http?.statusCode ?? -1 {
         case 200...299:
             if http?.statusCode == 204 || data.isEmpty { return nil }
-            return try JSONDecoder().decode(T.self, from: data)
+            return data
         case 401: throw SpotifyError.unauthorized
+        case 403:
+            let bodyStr = String(data: data, encoding: .utf8) ?? "forbidden"
+            // Free (ad-supported) accounts: on-demand single-track play is
+            // blocked, but queue/playlist-context playback works.
+            if bodyStr.contains("PREMIUM_REQUIRED") { throw SpotifyError.premiumRequired }
+            throw SpotifyError.http(403, bodyStr)
+        case 409:
+            // e.g. "Already added to playlist" — caller decides how to phrase.
+            throw SpotifyError.http(409, String(data: data, encoding: .utf8) ?? "conflict")
         case 429:
             let ra = http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 5
             throw SpotifyError.rateLimited(retryAfter: ra)
-        case 403: throw SpotifyError.http(403, String(data: data, encoding: .utf8) ?? "forbidden")
         case 404:
             let bodyStr = String(data: data, encoding: .utf8) ?? ""
             if bodyStr.contains("NO_ACTIVE_DEVICE") || bodyStr.contains("404") { throw SpotifyError.noActiveDevice }
@@ -103,8 +164,6 @@ struct SpotifyService {
     private func requestVoid(_ method: Method, _ path: String,
                              query: [String: String] = [:],
                              body: [String: Any]? = nil) async throws {
-        let _: EmptyResponse? = try await request(method, path, query: query, body: body)
+        _ = try await requestData(method, path, query: query, body: body)
     }
-
-    private struct EmptyResponse: Codable {}
 }

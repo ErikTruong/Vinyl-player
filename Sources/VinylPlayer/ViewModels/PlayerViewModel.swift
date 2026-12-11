@@ -11,7 +11,16 @@ final class PlayerViewModel: ObservableObject {
     @Published var statusMessage: String?
 
     /// Upcoming tracks from GET /me/player/queue (v0.2 queue feature).
+    /// NOTE: on free accounts this is often EMPTY during playback — use
+    /// `upNextItems`, which falls back to the playing context (v0.3).
     @Published var queueItems: [Track] = []
+
+    /// The /me/player context (playlist/album that is currently playing).
+    @Published var context: PlayerContext?
+
+    /// Tracks of the playing context, fetched as the Up Next fallback when the
+    /// queue endpoint comes back empty (free accounts).
+    @Published var contextItems: [Track] = []
 
     // Progress
     @Published var progressMs: Int = 0
@@ -26,6 +35,9 @@ final class PlayerViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var pollPauseUntil = Date()      // 429 backoff gate
     private var lastQueueFetch = Date.distantPast
+    private var lastContextFetch: String?    // context URI we last pulled tracks for
+    private var lastContextFetchAt = Date.distantPast
+    private var statusSetAt = Date.distantPast
     private let auth = AuthManager.shared
 
     /// Spin direction from Settings (v0.2 customization).
@@ -41,6 +53,37 @@ final class PlayerViewModel: ObservableObject {
     func spinAngle(at date: Date) -> Double {
         guard isPlaying else { return spinBaseAngle }
         return spinBaseAngle + date.timeIntervalSince(spinBaseDate) * 200.0 * spinSign // 33⅓ RPM ≈ 200°/s
+    }
+
+    // MARK: - Up Next (v0.3: queue with context fallback)
+
+    /// True when the queue actually contains the current track (i.e. it is a
+    /// usable Up Next source, not stale leftovers).
+    private var queueHasCurrent: Bool {
+        guard let id = track?.id else { return false }
+        return queueItems.contains { $0.id == id }
+    }
+
+    /// The single Up Next source consumed by QueueView, UpNextPanel and
+    /// MiniQueueStrip: the real queue when it knows the current track,
+    /// otherwise the playing playlist/album's tracks (free accounts often
+    /// return an empty queue). Rotated to start at the current track.
+    var upNextItems: [Track] {
+        rotateToCurrent(upNextSource)
+    }
+
+    /// Same source WITHOUT rotation (UpNextPanel "Playlist" mode).
+    var upNextSource: [Track] {
+        if !queueItems.isEmpty && queueHasCurrent { return queueItems }
+        if !contextItems.isEmpty { return contextItems }
+        return queueItems
+    }
+
+    private func rotateToCurrent(_ items: [Track]) -> [Track] {
+        guard let id = track?.id,
+              let idx = items.firstIndex(where: { $0.id == id })
+        else { return items }
+        return Array(items[idx...])
     }
 
     // MARK: - Lifecycle
@@ -71,6 +114,7 @@ final class PlayerViewModel: ObservableObject {
                 hasSession = true
                 isPlaying = s.isPlaying
                 deviceName = s.device?.name
+                context = s.context
                 if let item = s.item, item.id != track?.id {
                     track = item
                     durationMs = max(item.durationMs, 1)
@@ -83,6 +127,9 @@ final class PlayerViewModel: ObservableObject {
                 isPlaying = false
                 track = nil
                 queueItems = []
+                context = nil
+                contextItems = []
+                lastContextFetch = nil
             }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
@@ -92,14 +139,46 @@ final class PlayerViewModel: ObservableObject {
             if hasSession, trackChanged || Date().timeIntervalSince(lastQueueFetch) > 10 {
                 await refreshQueue()
             }
-            statusMessage = nil
+            // v0.3: free accounts get an empty queue — fill Up Next from the
+            // playing playlist/album context instead.
+            if hasSession {
+                await refreshContextTracksIfNeeded()
+            }
+            // Friendly errors stay visible ~8 s, then clear themselves.
+            if statusMessage != nil, Date().timeIntervalSince(statusSetAt) > 8 {
+                statusMessage = nil
+            }
         } catch SpotifyError.unauthorized {
-            statusMessage = "Spotify session expired — sign in again."
+            setStatus("Spotify session expired — sign in again.")
             auth.signOut()   // dead token: return to login instead of polling forever
         } catch SpotifyError.rateLimited(let retry) {
             pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
             // transient network/API hiccup — keep last state, don't spam the UI
+        }
+    }
+
+    /// Fetch the playing context's tracks when the queue can't describe Up
+    /// Next. Re-fetches only when the context URI changes or the list is empty.
+    private func refreshContextTracksIfNeeded() async {
+        guard let ctx = context,
+              let id = ctx.spotifyID,
+              ctx.isPlaylist || ctx.isAlbum,
+              queueItems.isEmpty || !queueHasCurrent
+        else { return }
+        // Same context: retry at most every 30 s (covers empty/failing lists).
+        if id == lastContextFetch, Date().timeIntervalSince(lastContextFetchAt) < 30 { return }
+        lastContextFetch = id
+        lastContextFetchAt = Date()
+        do {
+            let svc = SpotifyService(token: try await auth.currentToken())
+            let items = ctx.isPlaylist
+                ? try await svc.playlistItems(id)
+                : try await svc.albumItems(id)
+            guard !Task.isCancelled else { return }
+            contextItems = items
+        } catch {
+            // transient — the 30 s gate above allows a retry later
         }
     }
 
@@ -128,8 +207,19 @@ final class PlayerViewModel: ObservableObject {
         Task { await run { try await $0.play(uri: uri) } }
     }
 
-    /// Tap-to-play from the queue panels (v0.2).
+    /// Tap-to-play from the queue / Up Next panels.
     func playFromQueue(uri: String) { play(uri: uri) }
+
+    /// POST /me/player/queue — the free-account-friendly way to add a song.
+    func queueAdd(uri: String) {
+        Task { await run { try await $0.queueAdd(uri: uri) } }
+    }
+
+    /// Start a playlist/album context on the active device (no device_id —
+    /// Spotify routes it). Works on free accounts, unlike single-track play.
+    func play(contextUri: String) {
+        Task { await run { try await $0.play(contextURI: contextUri) } }
+    }
 
     /// Pull GET /me/player/queue; keeps the previous list on transient errors.
     func refreshQueue() async {
@@ -163,6 +253,13 @@ final class PlayerViewModel: ObservableObject {
         Task { await run { try await $0.seek(toMs: target) } }
     }
 
+    // MARK: - Plumbing
+
+    private func setStatus(_ message: String?) {
+        statusMessage = message
+        statusSetAt = Date()
+    }
+
     private func run(_ action: @escaping (SpotifyService) async throws -> Void) async {
         do {
             let token = try await auth.currentToken()
@@ -170,12 +267,14 @@ final class PlayerViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 350_000_000)
             await sample()
         } catch SpotifyError.noActiveDevice {
-            statusMessage = SpotifyError.noActiveDevice.errorDescription
+            setStatus(SpotifyError.noActiveDevice.errorDescription)
+        } catch SpotifyError.premiumRequired {
+            setStatus(SpotifyError.premiumRequired.errorDescription)
         } catch SpotifyError.unauthorized {
-            statusMessage = SpotifyError.unauthorized.errorDescription
+            setStatus(SpotifyError.unauthorized.errorDescription)
             auth.signOut()
         } catch {
-            statusMessage = error.localizedDescription
+            setStatus(error.localizedDescription)
         }
     }
 }

@@ -257,7 +257,7 @@ struct VinylStage: View {
             ZStack {
                 VinylRecord(diameter: R * 2,
                             angle: vm.spinAngle(at: now),
-                            artworkURL: vm.track?.album.bestImage,
+                            artworkURL: vm.track?.artworkURL,
                             recordStyle: settings.recordStyle)
                     .position(center)
 
