@@ -132,6 +132,8 @@ struct PlaylistDetailView: View {
             do {
                 let svc = try await auth.makeService()
                 tracks = try await svc.playlistItems(playlist.id)
+            } catch {
+                // leave list empty; pull-to-retry by re-navigating
             }
         }
     }

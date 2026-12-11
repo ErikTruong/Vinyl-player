@@ -197,6 +197,7 @@ final class AuthManager: ObservableObject {
 enum WebAuthSession {
     private static var keepAlive: [Presenter] = []
 
+    @MainActor
     static func present(url: URL, scheme: String) async throws -> URL {
         try await withCheckedThrowingContinuation { cont in
             let holder = Presenter()

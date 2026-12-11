@@ -80,7 +80,7 @@ struct SpotifyService {
         }
         let (data, resp) = try await URLSession.shared.data(for: req)
         let http = resp as? HTTPURLResponse
-        switch http?.statusCode {
+        switch http?.statusCode ?? -1 {
         case 200...299:
             if http?.statusCode == 204 || data.isEmpty { return nil }
             return try JSONDecoder().decode(T.self, from: data)
