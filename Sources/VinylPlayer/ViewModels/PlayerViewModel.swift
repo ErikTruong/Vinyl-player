@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class PlayerViewModel: ObservableObject {
@@ -233,19 +234,49 @@ final class PlayerViewModel: ObservableObject {
             Task { await run { try await $0.pause() } }
             return
         }
-        // Resume. On free mobile the session dies seconds after a pause
-        // (204 from /me/player) — escalate to restarting the last playlist/
-        // album context, which free accounts ARE allowed to do (v0.3.2).
+        // Resume ladder (v0.3.4):
+        // 1) plain resume — works while the device lease lives (~10 s after pause)
+        // 2) context restart — device registered but session gone
+        // 3) deep-link into Spotify with the last context URI: no API can wake
+        //    a deregistered device, but spotify:playlist:… makes Spotify
+        //    LAUNCH AND PLAY it; polling re-attaches within seconds.
         Task {
             await run { svc in
                 do {
                     try await svc.play(uri: nil)
-                } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {
-                    guard let ctx = self.context?.uri else { throw SpotifyError.noActiveDevice }
-                    try await svc.play(contextURI: ctx)
+                    return
+                } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {}
+                if let ctx = self.context?.uri {
+                    do {
+                        try await svc.play(contextURI: ctx)
+                        return
+                    } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {}
                 }
+                self.setStatus("Waking Spotify…")
+                self.wakeSpotify()
             }
         }
+    }
+
+    /// Deep-link into the Spotify app at the paused track (starts that song,
+    /// not the playlist's first track); falls back to the context, the web
+    /// player, then a bare app launch.
+    private func wakeSpotify() {
+        if let uri = track?.uri ?? context?.uri, let link = URL(string: uri) {
+            UIApplication.shared.open(link) { opened in
+                if !opened, let web = Self.webFallback(for: uri) {
+                    UIApplication.shared.open(web)
+                }
+            }
+        } else if let app = URL(string: "spotify-open://") {
+            UIApplication.shared.open(app)
+        }
+    }
+
+    private static func webFallback(for uri: String) -> URL? {
+        let parts = uri.split(separator: ":")
+        guard parts.count >= 3 else { return nil }
+        return URL(string: "https://open.spotify.com/\(parts[1])/\(parts[2])")
     }
 
     func next() { Task { await run { try await $0.next() } } }

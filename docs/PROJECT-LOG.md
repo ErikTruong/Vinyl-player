@@ -315,6 +315,21 @@ owner: removed the Tracks/Playlists picker from Search (songs shown directly)
 and StartMusicPanel is now just the "Open Spotify" button — Spotify cannot be
 woken by API, so the playlist launcher was dead weight on a cold device.
 
+## 2026-12-11 — v0.3.3: pause-dies and invisible queue
+
+Fourth field report. Two Spotify-behavior fixes:
+- **Pause > ~5 s killed the app's session**: free mobile Spotify returns 204
+  from /me/player seconds after PAUSE even with the app open — the device
+  lease lapses. Now: sticky session keeps the last track visible (paused) for
+  90 s of 204s, and the play button escalates resume → context-restart
+  (playlist context play is allowed on free) → friendly message.
+- **Queued songs invisible**: free accounts rarely reflect POST /me/player/queue
+  in GET /me/player/queue, and "Play Now" wipes the context. Added
+  `locallyQueued` tracking in the VM — long-press adds show immediately at the
+  front of Up Next (Spotify plays queued items before the context's next
+  track), deduped against the real queue, dropped when the song becomes
+  current.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
