@@ -114,15 +114,21 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
 
 - Established a mockup workflow: interactive HTML mockups in `docs/mockups/`
   (versioned; v1 mirrors commit f2a2049), iterated in chat before porting to
-  SwiftUI.
+  SwiftUI. Rendered inline in chat via the `::preview` widget directive (the
+  desktop preview pane bridge is stale on this app build — use inline widgets).
 - **v2 (owner direction, foldable-first):** unfolded layout = turntable stage
   on the left ~¾ of the screen; right ¼ column shows the album cover, track
   name/artist, and time; the tab dock moves from bottom to a **vertical rail
   on the right edge**. Folded (outer screen) keeps the v1 vertical layout.
-- Port-to-Swift checklist from v2: size-class-aware layout in `VinylScreen`
-  (regular width → HStack 3:1 split + side panel), side panel shows
-  `track.album.bestImage` large + metadata; tab bar → custom vertical rail
-  when horizontal size class is regular.
+- **v3 (owner direction):** right rail made **transparent** (no visible
+  division); the ¼ panel becomes a **scrolling "Up Next" queue** (current
+  track highlighted, tap to jump) instead of a single cover; playback controls
+  tucked directly under the record (record bottom-anchored in its stage).
+- Port-to-Swift checklist from v2+v3: size-class-aware layout in `VinylScreen`
+  (regular width → HStack 3:1 split + side panel); side panel = queue list
+  from `GET /me/player/queue` (current item highlighted, tap → play uri);
+  tab bar → custom vertical rail (transparent) when horizontal size class is
+  regular; controls sit immediately below the record in both layouts.
 
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
