@@ -348,6 +348,16 @@ rolls back on hard errors, and PARKS adds that hit noActiveDevice — the poll
 loop flushes parked adds the moment playback is back, with a "will be queued
 when it wakes" status note.
 
+## 2026-12-11 — v0.3.6: trust the real queue
+
+Queue showed playlist order while skip followed the REAL queue (shuffle!) —
+because /me/player/queue often omits the current track and the old gate
+treated "queue lacks current track" as "queue useless", discarding it. Now:
+real queue wins whenever non-empty; current track always heads the list;
+context playlist is pure fallback (fetched only when queue is empty).
+Also acknowledged: deep-link out to Spotify can't auto-return — iOS forbids
+apps pulling themselves back to foreground; swipe-back is the user's step.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
