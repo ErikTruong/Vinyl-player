@@ -35,15 +35,27 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/seek", query: ["position_ms": String(max(0, ms))])
     }
 
-    /// GET /me/player/queue — upcoming tracks (lossy: free accounts sometimes
-    /// queue non-track objects; those entries are skipped). Often returns an
-    /// EMPTY items array on free accounts even during playback — the VM falls
-    /// back to the player context in that case.
+    /// GET /me/player/queue — upcoming tracks. v0.3.7: accepts every known
+    /// item shape (plain track, {track:{...}}, {item:{...}}) since Spotify
+    /// has reshaped list payloads before (playlists /items migration).
     func playerQueue(limit: Int = 30) async throws -> [Track] {
         guard let data = try await requestData(
             .GET, "/me/player/queue", query: ["limit": String(limit)])
         else { return [] }
-        return SpotifyJSON.items(Track.self, from: data)
+        guard let array = SpotifyJSON.object(from: data)["items"] as? [Any] else { return [] }
+        var out: [Track] = []
+        for element in array {
+            guard JSONSerialization.isValidJSONObject(element),
+                  let d = try? JSONSerialization.data(withJSONObject: element)
+            else { continue }
+            if let t = try? JSONDecoder().decode(Track.self, from: d) {
+                out.append(t)
+            } else if let w = try? JSONDecoder().decode(PlaylistItem.self, from: d),
+                      let t = w.track {
+                out.append(t)
+            }
+        }
+        return out
     }
 
     /// POST /me/player/queue?uri=... — works on free accounts (unlike
