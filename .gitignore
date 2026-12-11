@@ -20,3 +20,5 @@ xcuserdata/
 *.p12
 *.mobileprovision
 builds/
+sideload/
+builds/
