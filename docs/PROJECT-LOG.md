@@ -245,6 +245,30 @@ iLoader AppImage — untracked + gitignored `sideload/` and `builds/`
 (the blob remains in early history; repo is young and small, not worth
 a history rewrite).
 
+## 2026-12-10 — First sideload onto the Duo ✅
+
+Installed on "Hot Mochi Duo" (iOS 27.3) from the desktop (CachyOS,
+RX 9070): iLoader v2.4.3 AppImage + SideStore + Vinyl Player, signed
+with a burner Apple ID (app-specific password).
+
+Sideload war stories (all hit today, all real):
+- ALL AltServer-Linux variants dead since Oct-2026 Apple auth changes;
+  iLoader (isideload) is the working Linux signer.
+- iLoader AppImage on Arch+Wayland+Mesa: EGL_BAD_PARAMETER abort →
+  fix = LD_PRELOAD=/usr/lib/libwayland-client.so + webkit env vars
+  (nab138/iloader#576); also needs system webkit2gtk-4.1.
+- New burner IDs: SMS 2FA throttled for hours; made Duo trusted via
+  App Store sign-in (not iCloud) → Allow-prompt works instead.
+- iLoader wants the REAL password; SideStore wants the APP-SPECIFIC one.
+- SideStore 0.7.0-alpha sign-in: fixed via remote anisette
+  mac-ani.jkcoxson.com + client-info header override + adi.pb reset
+  (keep-headers ON) — SideStore/SideStore#1765/#1745.
+- SideStore Wi-Fi refresh BLOCKED: LocalDevVPN profile never installs
+  (Connection Config shows Use Local VPN on, all N/A; Refresh All
+  loops back to Connection Config). Parked; weekly re-sign = iLoader
+  over USB (~2 min). Revisit with a SideStore nightly when Roxas VPN
+  provisioning is fixed.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
