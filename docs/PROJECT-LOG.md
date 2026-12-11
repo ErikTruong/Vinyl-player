@@ -184,6 +184,33 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
 - Deferred to coder pass: queue endpoint + panels, v17 rigid-arm port,
   settings store, `spotify-open://` deep link.
 
+## 2026-12-10 — v0.2 feature build (coder agent, verified)
+
+Coder subagent implemented the three deferred phases; orchestrator
+verified arm math, queue plumbing, and iOS 16 compatibility line-by-line
+before committing (`07650e0`).
+
+- **Queue:** `GET /me/player/queue` → `playerQueue()`; `queueItems` on
+  the VM (refresh on track change or >10 s, keeps last list on errors);
+  `QueueView` tab (tap-to-play, current highlighted); `UpNextPanel`
+  (unfolded side panel, Queue/Playlist segmented, default Queue);
+  `MiniQueueStrip` (folded trailing strip, 56 px art + 2-line titles).
+- **Rigid arm port:** `ArmGeometry` in VinylStage — pivot
+  center+(1.15R,−0.55R), fixed L=1.30R, β=acos((D²+L²−ρ²)/2DL),
+  ψ=φ−β, parked β0+0.22; scrub drag inverts the kinematics; label
+  Ø0.95R; `ArmPath` has animatableData so the arm sweeps smoothly.
+- **Size classes:** regular (unfolded) = 74/26 stage+UpNext HStack;
+  compact (folded) = vertical stack + mini-queue overlay.
+- **Customization:** `SettingsStore` (@AppStorage ×4) + needle styles
+  (5, values from mockup NEEDLES), record styles (black/clear/picture
+  disc), spin direction, `TintStore` (CIAreaAverage ×0.16, cached,
+  stale-guard); Settings "Customization" section, 3-per-row tiles.
+- **Open Spotify** now tries `spotify-open://` with web fallback.
+- Deviations: Playlist-mode panel approximates with queue order (API
+  limitation, spec-sanctioned); Queue added as a tab for reachability.
+
+**Still unverified by a compiler** — first CI run is the real test.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
