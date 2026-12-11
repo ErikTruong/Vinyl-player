@@ -74,9 +74,13 @@ struct SpotifyService {
         return SpotifyJSON.items(Playlist.self, from: data)
     }
 
+    /// Feb-2026 API migration: /playlists/{id}/tracks is gone for dev-mode
+    /// apps (403). The replacement is /items, where each entry wraps the track
+    /// under `item` (was `track`). Only works for playlists the user owns or
+    /// collaborates on — Spotify's own words, no workaround exists.
     func playlistItems(_ playlistID: String) async throws -> [Track] {
         guard let data = try await requestData(
-            .GET, "/playlists/\(playlistID)/tracks", query: ["limit": "100"])
+            .GET, "/playlists/\(playlistID)/items", query: ["limit": "100"])
         else { return [] }
         return SpotifyJSON.items(PlaylistItem.self, from: data).compactMap(\.track)
     }
@@ -90,20 +94,23 @@ struct SpotifyService {
         return SpotifyJSON.items(Track.self, from: data)
     }
 
-    /// POST /playlists/{id}/tracks — needs the playlist-modify-private scope
-    /// (added v0.3; users must sign out/in once to grant it).
+    /// POST /playlists/{id}/items (Feb-2026 migration; old /tracks 403s).
+    /// Needs playlist-modify-private AND playlist-modify-public scopes —
+    /// users must sign out/in once to grant them.
     func addToPlaylist(playlistId: String, uri: String) async throws {
-        try await requestVoid(.POST, "/playlists/\(playlistId)/tracks", query: ["uris": uri])
+        try await requestVoid(.POST, "/playlists/\(playlistId)/items",
+                              body: ["items": [["uri": uri]]])
     }
 
     private struct PlaylistItem: Codable {
         let track: Track?
 
-        private enum CodingKeys: String, CodingKey { case track }
+        private enum CodingKeys: String, CodingKey { case track, item }
 
         init(from decoder: Decoder) throws {
-            track = try decoder.container(keyedBy: CodingKeys.self)
-                .lenientOptional(Track.self, .track)
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            // New /items shape uses `item`; old shape used `track`. Accept both.
+            track = c.lenientOptional(Track.self, .item) ?? c.lenientOptional(Track.self, .track)
         }
     }
 
@@ -143,6 +150,10 @@ struct SpotifyService {
             // Free (ad-supported) accounts: on-demand single-track play is
             // blocked, but queue/playlist-context playback works.
             if bodyStr.contains("PREMIUM_REQUIRED") { throw SpotifyError.premiumRequired }
+            // "Restriction violated" = the active device stopped accepting
+            // commands (Spotify app backgrounded/sleeping, or an ad is
+            // playing). Opening Spotify once clears it.
+            if bodyStr.contains("Restriction violated") { throw SpotifyError.restrictionViolated }
             throw SpotifyError.http(403, bodyStr)
         case 409:
             // e.g. "Already added to playlist" — caller decides how to phrase.

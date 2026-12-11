@@ -45,7 +45,7 @@ struct QueueView: View {
             }
             .overlay {
                 if vm.upNextItems.isEmpty {
-                    Text("Nothing queued — start a playlist from the Library tab")
+                    Text("Nothing queued — start a playlist from the Playlists tab")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)

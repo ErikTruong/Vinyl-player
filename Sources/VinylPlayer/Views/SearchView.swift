@@ -75,7 +75,17 @@ struct SearchView: View {
                     defer { loading = false }
                     do {
                         let svc = try await auth.makeService()
-                        let r = try await svc.search(q)
+                        let r: SearchResults
+                        do {
+                            r = try await svc.search(q)
+                        } catch {
+                            // One silent retry — a transient token-refresh race
+                            // was the field-reported "search failed" cause.
+                            guard !Task.isCancelled else { return }
+                            try await Task.sleep(nanoseconds: 350_000_000)
+                            guard !Task.isCancelled else { return }
+                            r = try await auth.makeService().search(q)
+                        }
                         guard !Task.isCancelled else { return }
                         results = r
                     } catch is CancellationError {
@@ -182,7 +192,9 @@ struct PlaylistDetailView: View {
                 let svc = try await auth.makeService()
                 tracks = try await svc.playlistItems(playlist.id)
             } catch SpotifyError.http(403, _) {
-                loadError = "Sign out and in again to grant new permissions."
+                // Feb-2026 rule: Spotify only serves playlist items for
+                // playlists the user owns or collaborates on.
+                loadError = "Spotify only shares tracks for playlists you own or collaborate on."
             } catch {
                 loadError = "Couldn't load this playlist — pull down and re-open to retry."
             }

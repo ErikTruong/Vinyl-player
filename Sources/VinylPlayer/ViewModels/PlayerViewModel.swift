@@ -144,6 +144,13 @@ final class PlayerViewModel: ObservableObject {
             if hasSession {
                 await refreshContextTracksIfNeeded()
             }
+            if trackChanged {
+                // Warm the artwork cache for the next few tracks so the vinyl
+                // label swaps instantly (v0.3.1: covers appeared slowly).
+                for t in upNextItems.prefix(3) {
+                    if let u = t.artworkURL { ImageLoader.shared.load(u) }
+                }
+            }
             // Friendly errors stay visible ~8 s, then clear themselves.
             if statusMessage != nil, Date().timeIntervalSince(statusSetAt) > 8 {
                 statusMessage = nil
@@ -270,6 +277,10 @@ final class PlayerViewModel: ObservableObject {
             setStatus(SpotifyError.noActiveDevice.errorDescription)
         } catch SpotifyError.premiumRequired {
             setStatus(SpotifyError.premiumRequired.errorDescription)
+        } catch SpotifyError.restrictionViolated {
+            setStatus(SpotifyError.restrictionViolated.errorDescription)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await sample()   // device may have woken up in the meantime
         } catch SpotifyError.unauthorized {
             setStatus(SpotifyError.unauthorized.errorDescription)
             auth.signOut()
