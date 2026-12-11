@@ -358,6 +358,15 @@ context playlist is pure fallback (fetched only when queue is empty).
 Also acknowledged: deep-link out to Spotify can't auto-return — iOS forbids
 apps pulling themselves back to foreground; swipe-back is the user's step.
 
+## 2026-12-11 — v0.3.7: THE queue fix (caught live)
+
+User caught the session live: /me/player/queue response was reshaped by the
+Feb-2026 migration to `{currently_playing:{...}, queue:[plain tracks]}` —
+no `items` key at all. Our decoder read `items`, got nothing, and the UI
+silently fell back to playlist order (which is why skip never matched).
+Read `queue` first, `items` fallback. Lesson: when a list endpoint "works"
+but returns empty during known-good state, DUMP THE RAW RESPONSE.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
