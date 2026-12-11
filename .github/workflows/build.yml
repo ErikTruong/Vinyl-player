@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest   # must carry Xcode 27+ SDK for iPhone Duo full-screen (verified by the log step below)
+    runs-on: xcode-27   # Xcode 27.1 / iOS 27 SDK — required for iPhone Duo full-screen (no pillarbox)
     steps:
       - uses: actions/checkout@v4
 
