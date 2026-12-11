@@ -367,6 +367,20 @@ silently fell back to playlist order (which is why skip never matched).
 Read `queue` first, `items` fallback. Lesson: when a list endpoint "works"
 but returns empty during known-good state, DUMP THE RAW RESPONSE.
 
+## 2026-12-11 — v0.4: lava-lamp vinyl, brighter tint, folded queue rework
+
+Mockup v18 accepted (folded portrait: horizontal queue strip above the vinyl;
+folded landscape: vertical queue column right of the disc; unfolded frozen).
+Ported by coder agent + three fixes from the mandatory reviewer pass:
+- alphaThreshold(min:) silently flattens Canvas content to BLACK (default
+  color param) — invisible under .screen blend. Goo fusion now uses
+  ColorMatrix alpha row A'=22A−11 (iOS 15+, preserves the gradient RGB).
+  Note: the SIMD4 colorMatrix(translate:scale:) form is macOS-only lore.
+- QueueStrip/QueueColumn collapse when the queue is empty (no floating
+  caption / no dead 118pt column).
+- Grayscale cover → lava falls back to signature orange instead of cyan.
+Tint multiplier 0.16→0.32 (owner: background too dark).
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

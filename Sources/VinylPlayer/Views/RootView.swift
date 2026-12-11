@@ -94,6 +94,7 @@ struct VinylScreen: View {
     @EnvironmentObject var vm: PlayerViewModel
     @EnvironmentObject var settings: SettingsStore
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.verticalSizeClass) private var vSize
     @ObservedObject private var tintStore = TintStore.shared
 
     var body: some View {
@@ -108,13 +109,22 @@ struct VinylScreen: View {
                             .frame(width: geo.size.width * 0.26 - 12)
                     }
                 }
-            } else {
-                // Folded (outer, compact): vertical stack + mini-queue strip on the trailing edge
-                stageColumn
-                    .overlay(alignment: .trailing) {
-                        MiniQueueStrip(vm: vm)
-                            .padding(.trailing, 2)
+            } else if vSize == .compact {
+                // v0.4 folded landscape (outer, short): stage + vertical queue column
+                HStack(spacing: 10) {
+                    stageColumn
+                        .frame(maxWidth: .infinity)
+                    if !vm.upNextItems.isEmpty {
+                        QueueColumn(vm: vm)
+                            .frame(width: 118)
                     }
+                }
+            } else {
+                // v0.4 folded portrait (outer, tall): horizontal queue strip above the vinyl
+                VStack(spacing: 4) {
+                    QueueStrip(vm: vm)
+                    stageColumn
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -258,6 +268,21 @@ struct SettingsView: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
                 }
+            case RecordStyle.lavaKey:
+                // mini black record with a few orange lava blobs
+                ZStack {
+                    Circle().fill(
+                        RadialGradient(colors: [Color(hex: 0x2A2A30), Color(hex: 0x0A0A0C)],
+                                       center: UnitPoint(x: 0.38, y: 0.32), startRadius: 0, endRadius: 34)
+                    )
+                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.70))
+                        .frame(width: 15, height: 15).offset(x: -5, y: 4)
+                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.60))
+                        .frame(width: 9, height: 9).offset(x: 6, y: -6)
+                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.65))
+                        .frame(width: 6, height: 6).offset(x: 5, y: 7)
+                }
+                .clipShape(Circle())
             default:
                 Circle().fill(
                     RadialGradient(colors: [Color(hex: 0x2A2A30), Color(hex: 0x0A0A0C)],

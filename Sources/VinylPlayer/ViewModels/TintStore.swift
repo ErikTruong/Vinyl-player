@@ -3,8 +3,10 @@ import UIKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
-/// Dominant-colour background tint (mockup v7 / v17): CIAreaAverage over the
-/// current artwork, blended 84 % toward black (×0.16), cached per artwork URL.
+/// Dominant-colour background tint (mockup v7 / v17, brightened in v18):
+/// CIAreaAverage over the current artwork, blended ×0.32 toward black
+/// (v0.4: owner wanted the cover colour to read clearly — ~2× the old 0.16),
+/// cached per artwork URL.
 @MainActor
 final class TintStore: ObservableObject {
     static let shared = TintStore()
@@ -39,7 +41,7 @@ final class TintStore: ObservableObject {
 }
 
 private extension TintStore {
-    /// Download + CIAreaAverage off the main actor; returns colour ×0.16.
+    /// Download + CIAreaAverage off the main actor; returns colour ×0.32.
     nonisolated static func averageColor(from urlString: String) async -> Color? {
         guard let url = URL(string: urlString),
               let (data, _) = try? await URLSession.shared.data(from: url),
@@ -61,7 +63,7 @@ private extension TintStore {
         let r = Double(bitmap[0]) / 255.0
         let g = Double(bitmap[1]) / 255.0
         let b = Double(bitmap[2]) / 255.0
-        // Blend 84 % toward black (mockup: rgb * 0.16).
-        return Color(.sRGB, red: r * 0.16, green: g * 0.16, blue: b * 0.16, opacity: 1.0)
+        // v0.4: rgb * 0.32 (was 0.16) — background was too dark, colour should pop.
+        return Color(.sRGB, red: r * 0.32, green: g * 0.32, blue: b * 0.32, opacity: 1.0)
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Record
 
@@ -7,6 +8,8 @@ struct VinylRecord: View {
     let angle: Double
     let artworkURL: String?
     var recordStyle: String = RecordStyle.blackKey
+    /// Playback-seconds clock for the lava animation (frozen while paused).
+    var lavaClock: Double = 0
 
     /// v12/v17: big center cover — label diameter is 0.95·R (0.475·diameter).
     private var labelDiameter: CGFloat { diameter * 0.475 }
@@ -30,6 +33,17 @@ struct VinylRecord: View {
         }
         .frame(width: diameter, height: diameter)
         .rotationEffect(.degrees(angle))
+        .overlay(  // lava-lamp blobs: above grooves AND label, does not spin
+            Group {
+                if recordStyle == RecordStyle.lavaKey {
+                    LavaLampOverlay(diameter: diameter, clock: lavaClock)
+                        .clipShape(Circle())
+                        .blendMode(.screen)
+                        .opacity(0.9)
+                        .allowsHitTesting(false)
+                }
+            }
+        )
         .overlay(  // fixed light sheen, does not spin
             Circle().fill(
                 AngularGradient(colors: [.white.opacity(0.10), .clear, .white.opacity(0.05), .clear, .white.opacity(0.10)],
@@ -73,6 +87,162 @@ struct VinylRecord: View {
             let edge = CGRect(x: 2, y: 2, width: size.width - 4, height: size.height - 4)
             ctx.stroke(Path(ellipseIn: edge), with: .color(.white.opacity(0.16)), lineWidth: 2)
         }
+    }
+}
+
+// MARK: - Lava-lamp overlay (mockup v18: gooey blobs on the disc)
+
+/// Deterministic lava-lamp animation: 4 blobs whose state is a piecewise
+/// ease-in-out interpolation over the mockup's swoop keyframes (translate %,
+/// rotate deg, squash&stretch scale), ping-ponged (alternate direction) with
+/// periods 3.4/4.1/4.6/3.8 s. Blobs are fused with a blur + alphaThreshold
+/// goo filter inside a Canvas (iOS 16-safe), filled with a vertical gradient
+/// in the complement hue of the background tint, and get a small blurred
+/// white specular each. `clock` is playback-seconds, frozen while paused,
+/// so the lava stops exactly when the record stops spinning.
+struct LavaLampOverlay: View {
+    let diameter: CGFloat
+    let clock: Double
+
+    @ObservedObject private var tintStore = TintStore.shared
+
+    private struct Key {
+        let stop: Double   // 0...1 position within the sweep
+        let tx: Double     // translate, % of disc
+        let ty: Double
+        let rot: Double    // degrees
+        let sx: Double     // squash & stretch
+        let sy: Double
+    }
+
+    private struct BlobDef {
+        let w: Double; let h: Double            // size, % of disc
+        let left: Double; let top: Double       // anchor, % of disc
+        let period: Double                      // seconds per sweep (ping-pong)
+        let wobPeriod: Double                   // wobble cycle
+        let wobPhase: Double                    // radians
+        let keys: [Key]
+    }
+
+    // Values transcribed from mockup-v18.html .blob:nth-child(1...4) + swoop1-4.
+    private static let defs: [BlobDef] = [
+        BlobDef(w: 36, h: 36, left: 10, top: 20, period: 3.4, wobPeriod: 3.1, wobPhase: 0.0, keys: [
+            Key(stop: 0.00, tx: 0, ty: 0, rot: 10, sx: 1.00, sy: 1.00),
+            Key(stop: 0.35, tx: 38, ty: 30, rot: 55, sx: 1.40, sy: 0.72),
+            Key(stop: 0.70, tx: 62, ty: 62, rot: 115, sx: 0.82, sy: 1.30),
+            Key(stop: 1.00, tx: 30, ty: 85, rot: 150, sx: 1.00, sy: 1.00)]),
+        BlobDef(w: 27, h: 31, left: 56, top: 42, period: 4.1, wobPeriod: 2.4, wobPhase: 1.3, keys: [
+            Key(stop: 0.00, tx: 0, ty: 0, rot: -20, sx: 1.00, sy: 1.00),
+            Key(stop: 0.30, tx: -35, ty: -40, rot: -70, sx: 1.35, sy: 0.75),
+            Key(stop: 0.65, tx: -70, ty: -15, rot: -130, sx: 0.85, sy: 1.25),
+            Key(stop: 1.00, tx: -50, ty: 40, rot: -170, sx: 1.00, sy: 1.00)]),
+        BlobDef(w: 21, h: 25, left: 34, top: 60, period: 4.6, wobPeriod: 2.8, wobPhase: 2.6, keys: [
+            Key(stop: 0.00, tx: 0, ty: 0, rot: 30, sx: 1.00, sy: 1.00),
+            Key(stop: 0.40, tx: 45, ty: -45, rot: 90, sx: 1.40, sy: 0.70),
+            Key(stop: 0.75, tx: -20, ty: -70, rot: 150, sx: 0.80, sy: 1.30),
+            Key(stop: 1.00, tx: -55, ty: -30, rot: 190, sx: 1.00, sy: 1.00)]),
+        BlobDef(w: 16, h: 18, left: 58, top: 10, period: 3.8, wobPeriod: 3.6, wobPhase: 4.0, keys: [
+            Key(stop: 0.00, tx: 0, ty: 0, rot: 0, sx: 1.00, sy: 1.00),
+            Key(stop: 0.35, tx: -40, ty: 50, rot: -50, sx: 1.35, sy: 0.75),
+            Key(stop: 0.70, tx: 10, ty: 80, rot: -110, sx: 0.85, sy: 1.25),
+            Key(stop: 1.00, tx: 55, ty: 45, rot: -150, sx: 1.00, sy: 1.00)]),
+    ]
+
+    private struct BlobState {
+        let cx: Double; let cy: Double   // center, % of disc
+        let w: Double; let h: Double     // size, % of disc
+        let rot: Double                  // degrees
+    }
+
+    var body: some View {
+        let hue = lavaHue
+        let deep = Color(hue: hue, saturation: 0.85, brightness: 0.50)
+        let light = Color(hue: hue, saturation: 0.85, brightness: 0.70)
+        let states = Self.defs.map { state(for: $0) }
+
+        Canvas { ctx, size in
+            let D = size.width
+            // Goo fusion (mockup filter #goo): blur 7 then alpha threshold.
+            // ColorMatrix alpha row A' = 22A − 11 sharpens the blurred alpha
+            // edge at A≈0.5 while PRESERVING the gradient RGB — alphaThreshold
+            // would flatten everything to black (invisible under .screen).
+            var goo = ColorMatrix()
+            goo.a4 = 22
+            goo.a5 = -11
+            ctx.addFilter(.colorMatrix(goo))
+            ctx.addFilter(.blur(radius: 7))
+            ctx.drawLayer { layer in
+                for st in states {
+                    var l = layer
+                    l.translateBy(x: st.cx / 100 * D, y: st.cy / 100 * D)
+                    l.rotate(by: .degrees(st.rot))
+                    let w = st.w / 100 * D
+                    let h = st.h / 100 * D
+                    let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+                    l.fill(Path(ellipseIn: rect), with: .linearGradient(
+                        Gradient(colors: [deep, light]),
+                        startPoint: CGPoint(x: 0, y: rect.minY),   // top deeper
+                        endPoint: CGPoint(x: 0, y: rect.maxY)))    // bottom lighter
+                }
+            }
+            // Speculars ride on top of the goo (mockup .blob::after).
+            // NOTE: `filter =` REPLACES the goo chain (addFilter would stack
+            // blur-7 + threshold onto them); speculars must stay soft-edged.
+            for st in states {
+                var l = ctx
+                l.filter = .blur(radius: 3)
+                l.opacity = 0.5
+                l.translateBy(x: st.cx / 100 * D, y: st.cy / 100 * D)
+                l.rotate(by: .degrees(st.rot))
+                let sw = st.w / 100 * D * 0.32
+                let sh = st.h / 100 * D * 0.20
+                let rect = CGRect(x: -st.w / 100 * D * 0.14 - sw / 2,
+                                  y: -st.h / 100 * D * 0.30 - sh / 2,
+                                  width: sw, height: sh)
+                l.fill(Path(ellipseIn: rect), with: .color(.white))
+            }
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    /// Complement of the background tint hue (fallback: 30° orange).
+    private var lavaHue: Double {
+        guard let tint = tintStore.tint else { return 30.0 / 360.0 }
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(tint).getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        // Grayscale artwork → hue is meaningless (getHue returns 0 → cyan
+        // complement). Fall back to the signature orange.
+        if s < 0.1 { return 30.0 / 360.0 }
+        return (Double(h) + 0.5).truncatingRemainder(dividingBy: 1.0)
+    }
+
+    private func state(for def: BlobDef) -> BlobState {
+        let p = sweep(def.period, phase: clock)
+        // ease-in-out per segment (smoothstep)
+        var i = 0
+        while i < def.keys.count - 2, p > def.keys[i + 1].stop { i += 1 }
+        let a = def.keys[i], b = def.keys[i + 1]
+        let span = max(b.stop - a.stop, 1e-6)
+        let u = min(max((p - a.stop) / span, 0), 1)
+        let e = u * u * (3 - 2 * u)
+        let lerp: (Double, Double) -> Double = { $0 + ($1 - $0) * e }
+        // slow wobble: small sinusoidal scale asymmetry
+        let wob = sin(2 * Double.pi * clock / def.wobPeriod + def.wobPhase) * 0.06
+        let sx = lerp(a.sx, b.sx) * (1 + wob)
+        let sy = lerp(a.sy, b.sy) * (1 - wob)
+        return BlobState(
+            cx: def.left + def.w / 2 + lerp(a.tx, b.tx),
+            cy: def.top + def.h / 2 + lerp(a.ty, b.ty),
+            w: def.w * sx,
+            h: def.h * sy,
+            rot: lerp(a.rot, b.rot))
+    }
+
+    /// Ping-pong sweep: clock maps to 0→1→0 over 2·period seconds.
+    private func sweep(_ period: Double, phase: Double) -> Double {
+        var t = phase.truncatingRemainder(dividingBy: 2 * period)
+        if t < 0 { t += 2 * period }
+        return (t <= period ? t : 2 * period - t) / period
     }
 }
 
@@ -258,7 +428,8 @@ struct VinylStage: View {
                 VinylRecord(diameter: R * 2,
                             angle: vm.spinAngle(at: now),
                             artworkURL: vm.track?.artworkURL,
-                            recordStyle: settings.recordStyle)
+                            recordStyle: settings.recordStyle,
+                            lavaClock: vm.spinAngle(at: now) / 200.0)
                     .position(center)
 
                 Tonearm(center: center, radius: R, position: armPos, needle: settings.needle)

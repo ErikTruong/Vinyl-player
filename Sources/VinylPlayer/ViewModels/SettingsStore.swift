@@ -69,11 +69,13 @@ enum RecordStyle {
     static let blackKey = "black"
     static let clearKey = "clear"
     static let pictureKey = "picture"
+    static let lavaKey = "lava"
 
     static let all: [RecordOption] = [
         RecordOption(key: blackKey, name: "Black Vinyl"),
         RecordOption(key: clearKey, name: "Clear / Smoked"),
         RecordOption(key: pictureKey, name: "Picture Disc"),
+        RecordOption(key: lavaKey, name: "Lava Lamp"),
     ]
 }
 

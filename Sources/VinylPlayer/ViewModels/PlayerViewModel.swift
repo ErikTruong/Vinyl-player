@@ -68,8 +68,8 @@ final class PlayerViewModel: ObservableObject {
     /// live sample (v0.3.5).
     private var pendingQueueAdds: [Track] = []
 
-    /// The single Up Next source consumed by QueueView, UpNextPanel and
-    /// MiniQueueStrip: the REAL queue whenever it has anything (v0.3.6 — it
+    /// The single Up Next source consumed by QueueView, UpNextPanel and the
+    /// folded queue strip/column: the REAL queue whenever it has anything (v0.3.6 — it
     /// often omits the current track, which used to get the whole list thrown
     /// away in favor of playlist order, mismatching actual skip order), else
     /// the playing playlist/album's tracks as a best guess.
