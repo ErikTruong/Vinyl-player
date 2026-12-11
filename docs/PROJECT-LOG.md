@@ -233,6 +233,18 @@ newer image label). Functionality unaffected.
 **Next:** install on the iPhone Duo via SideStore/Sideloadly (free Apple
 ID signs the unsigned IPA locally; 7-day re-sign cadence).
 
+## 2026-12-10 — Xcode 27 runner: Duo full-screen build ✅
+
+GitHub's `xcode-27` runner label went GA (Oct 15). Switched build.yml
+from `macos-latest` (Xcode 26.6) → `runs-on: xcode-27`; run 48705966074
+green, log confirms **Xcode 27.1** → iOS 27 SDK → no pillarbox on the
+Duo inner display. Fresh artifact downloaded to `builds/`.
+
+Housekeeping: an `git add -A` had accidentally committed the 84 MB
+iLoader AppImage — untracked + gitignored `sideload/` and `builds/`
+(the blob remains in early history; repo is young and small, not worth
+a history rewrite).
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
