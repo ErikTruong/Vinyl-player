@@ -72,6 +72,10 @@ final class PlayerViewModel: ObservableObject {
     /// current track.
     @Published var locallyQueued: [Track] = []
 
+    /// Adds that couldn't be POSTed yet (device asleep) — flushed on the next
+    /// live sample (v0.3.5).
+    private var pendingQueueAdds: [Track] = []
+
     /// The single Up Next source consumed by QueueView, UpNextPanel and
     /// MiniQueueStrip: locally-queued songs first (Spotify plays those
     /// before the context's next track), then the real queue when it knows
@@ -156,6 +160,7 @@ final class PlayerViewModel: ObservableObject {
                 contextItems = []
                 lastContextFetch = nil
                 locallyQueued = []
+                pendingQueueAdds = []
             }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
@@ -175,6 +180,19 @@ final class PlayerViewModel: ObservableObject {
                 // label swaps instantly (v0.3.1: covers appeared slowly).
                 for t in upNextItems.prefix(3) {
                     if let u = t.artworkURL { ImageLoader.shared.load(u) }
+                }
+            }
+            // v0.3.5: device woke up — flush queue adds parked while asleep.
+            if hasSession, isPlaying, !pendingQueueAdds.isEmpty {
+                let parked = pendingQueueAdds
+                pendingQueueAdds = []
+                let svc = SpotifyService(token: token)
+                for t in parked {
+                    do { try await svc.queueAdd(uri: t.uri) }
+                    catch {
+                        locallyQueued.removeAll { $0.id == t.id }
+                        setStatus("Couldn't queue “\(t.name)” — try again")
+                    }
                 }
             }
             // Friendly errors stay visible ~8 s, then clear themselves.
@@ -290,16 +308,28 @@ final class PlayerViewModel: ObservableObject {
     func playFromQueue(uri: String) { play(uri: uri) }
 
     /// POST /me/player/queue — the free-account-friendly way to add a song.
-    /// Also tracked locally: free accounts rarely reflect the add in
-    /// GET /me/player/queue, so the UI would otherwise never show it (v0.3.2).
+    /// v0.3.5: optimistic — the song appears in Up Next immediately; if the
+    /// API rejects it we roll back. If the device lease is dead (no session),
+    /// the add is parked and flushed automatically once playback returns.
     func queueAdd(track: Track) {
-        Task { await run { svc in
-            try await svc.queueAdd(uri: track.uri)
-            if !self.locallyQueued.contains(where: { $0.id == track.id }) {
-                self.locallyQueued.append(track)
-                if self.locallyQueued.count > 30 { self.locallyQueued.removeFirst() }
+        if !locallyQueued.contains(where: { $0.id == track.id }) {
+            locallyQueued.append(track)
+            if locallyQueued.count > 30 { locallyQueued.removeFirst() }
+        }
+        Task {
+            do {
+                let token = try await auth.currentToken()
+                try await SpotifyService(token: token).queueAdd(uri: track.uri)
+            } catch SpotifyError.noActiveDevice {
+                if !pendingQueueAdds.contains(where: { $0.id == track.id }) {
+                    pendingQueueAdds.append(track)
+                }
+                setStatus("Spotify is asleep — “\(track.name)” will be queued when it wakes")
+            } catch {
+                locallyQueued.removeAll { $0.id == track.id }
+                setStatus(error.localizedDescription)
             }
-        } }
+        }
     }
 
     /// Start a playlist/album context on the active device (no device_id —
