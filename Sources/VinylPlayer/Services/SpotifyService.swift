@@ -102,7 +102,7 @@ struct SpotifyService {
                               body: ["items": [["uri": uri]]])
     }
 
-    private struct PlaylistItem: Codable {
+    private struct PlaylistItem: Decodable {
         let track: Track?
 
         private enum CodingKeys: String, CodingKey { case track, item }
