@@ -110,6 +110,20 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
 **Secrets hygiene:** `.gitignore` covers `*secrets*.json`; refresh token lives at
 `/home/mochi1/.vinyl-player-secrets.json`, outside repo and cloud share.
 
+## 2026-12-09 — Design iteration: interactive mockups
+
+- Established a mockup workflow: interactive HTML mockups in `docs/mockups/`
+  (versioned; v1 mirrors commit f2a2049), iterated in chat before porting to
+  SwiftUI.
+- **v2 (owner direction, foldable-first):** unfolded layout = turntable stage
+  on the left ~¾ of the screen; right ¼ column shows the album cover, track
+  name/artist, and time; the tab dock moves from bottom to a **vertical rail
+  on the right edge**. Folded (outer screen) keeps the v1 vertical layout.
+- Port-to-Swift checklist from v2: size-class-aware layout in `VinylScreen`
+  (regular width → HStack 3:1 split + side panel), side panel shows
+  `track.album.bestImage` large + metadata; tab bar → custom vertical rail
+  when horizontal size class is regular.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
