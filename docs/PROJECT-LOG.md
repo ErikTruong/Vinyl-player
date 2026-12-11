@@ -161,6 +161,29 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
   time; same math ports to SwiftUI as an `animate` on the arm angle driven by
   `progress` from the 1s poll.
 
+## 2026-12-10 — Review pass + fix pass 1–2 (reviewer agent + live tests)
+
+- Reviewer-agent audit + live endpoint tests. Live findings: `/me/devices`
+  is 410 Gone (unused by us ✓), `/me/player/queue` works (49 items),
+  playlists 403 on the minimal test token (needs full-scope re-auth at first
+  app login).
+- Fix pass 1 (compile blockers): `&form` → value (AuthManager ×2);
+  `Hashable` on Track/Artist/Album/Artwork/Playlist; explicit `schemes:` in
+  project.yml; iPhone orientations now include landscape (was portrait-only —
+  would have killed the unfolded design).
+- Fix pass 2 (runtime): spin angle captured before `isPlaying` mutates (pause
+  no longer jumps backward); 401 → `auth.signOut()` in both sample() and
+  run(); 429 → `rateLimited(retryAfter:)` error + poll backoff gate;
+  `Track.id` now `spotifyId: String?` with uri fallback (null-id queue items
+  no longer break decode); refresh coalescing via single in-flight Task;
+  `isSignedIn` requires refresh token or live expiry; search spinner can't
+  stick; ImageLoader clears inFlight on failure; ASWebAuth start() failure
+  resumes the continuation; dead store() line removed.
+- CI: `macos-latest` runner + `xcodebuild -version` log step (Xcode 27 SDK
+  check for Duo), `set -euo pipefail` + `test -n $APP` in IPA packaging.
+- Deferred to coder pass: queue endpoint + panels, v17 rigid-arm port,
+  settings store, `spotify-open://` deep link.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.

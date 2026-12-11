@@ -23,38 +23,42 @@ struct Device: Codable {
     let id: String?
 }
 
-struct Track: Codable, Identifiable {
-    let id: String
+struct Track: Codable, Identifiable, Hashable {
+    let spotifyId: String?
     let uri: String
     let name: String
     let artists: [Artist]
     let album: Album
     let durationMs: Int
 
+    /// Local/offline and some queue items return `"id": null` — fall back to uri.
+    var id: String { spotifyId ?? uri }
+
     enum CodingKeys: String, CodingKey {
-        case id, uri, name, artists, album
+        case spotifyId = "id"
+        case uri, name, artists, album
         case durationMs = "duration_ms"
     }
 
     var artistNames: String { artists.map(\.name).joined(separator: ", ") }
 }
 
-struct Artist: Codable { let name: String }
+struct Artist: Codable, Hashable { let name: String }
 
-struct Album: Codable {
+struct Album: Codable, Hashable {
     let name: String
     let images: [Artwork]
 
     var bestImage: String? { images.max(by: { ($0.width ?? 0) < ($1.width ?? 0) })?.url }
 }
 
-struct Artwork: Codable {
+struct Artwork: Codable, Hashable {
     let url: String
     let width: Int?
     let height: Int?
 }
 
-struct Playlist: Codable, Identifiable {
+struct Playlist: Codable, Identifiable, Hashable {
     let id: String
     let uri: String
     let name: String

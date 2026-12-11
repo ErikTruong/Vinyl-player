@@ -18,16 +18,23 @@ final class AuthManager: ObservableObject {
 
     private init() {
         loadFromKeychain()
-        isSignedIn = accessToken != nil
+        isSignedIn = refreshToken != nil || (accessToken != nil && expiry > Date())
     }
 
     // MARK: - Public
 
     /// Returns a valid access token, refreshing when within 90s of expiry.
+    /// Concurrent callers coalesce into a single in-flight refresh.
+    private var refreshTask: Task<String, Error>?
+
     func currentToken() async throws -> String {
         if let t = accessToken, Date().addingTimeInterval(90) < expiry { return t }
-        if let r = refreshToken { return try await renew(refreshToken: r) }
-        throw SpotifyError.notSignedIn
+        guard refreshToken != nil else { throw SpotifyError.notSignedIn }
+        if let running = refreshTask { return try await running.value }
+        let task = Task { [self] in try await renew(refreshToken: refreshToken!) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
     }
 
     func signIn() async throws {
@@ -65,14 +72,14 @@ final class AuthManager: ObservableObject {
             throw SpotifyError.network("bad callback")
         }
 
-        var form: [String: String] = [
+        let form: [String: String] = [
             "grant_type": "authorization_code",
             "code": code,
             "redirect_uri": Config.redirectURI,
             "client_id": Config.clientID,
             "code_verifier": verifier,
         ]
-        try await store(tokenResponse: try await post(form: &form))
+        try await store(tokenResponse: try await post(form: form))
     }
 
     func signOut() {
@@ -86,12 +93,12 @@ final class AuthManager: ObservableObject {
     // MARK: - Token plumbing
 
     private func renew(refreshToken r: String) async throws -> String {
-        var form: [String: String] = [
+        let form: [String: String] = [
             "grant_type": "refresh_token",
             "refresh_token": r,
             "client_id": Config.clientID,
         ]
-        return try await store(tokenResponse: try await post(form: &form))
+        return try await store(tokenResponse: try await post(form: form))
     }
 
     @discardableResult
@@ -100,7 +107,6 @@ final class AuthManager: ObservableObject {
             throw SpotifyError.network("no access_token in response")
         }
         accessToken = access
-        if expiry == .distantPast { refreshToken = nil }
         if let r = resp["refresh_token"] as? String { refreshToken = r }
         let expiresIn = (resp["expires_in"] as? Int) ?? 3600
         expiry = Date().addingTimeInterval(TimeInterval(expiresIn))
@@ -198,7 +204,11 @@ enum WebAuthSession {
             let session = ASWebAuthenticationSessionWrapper(url: url, scheme: scheme, holder: holder)
             holder.session = session
             keepAlive.append(holder)   // retain until the flow completes
-            session.start()
+            if !session.start() {
+                holder.continuation = nil
+                retire(holder)
+                cont.resume(throwing: SpotifyError.network("auth session failed to start"))
+            }
         }
     }
 
@@ -230,7 +240,8 @@ final class ASWebAuthenticationSessionWrapper: NSObject, ASWebAuthenticationPres
         session.prefersEphemeralWebBrowserSession = false
     }
 
-    func start() { session.start() }
+    @discardableResult
+    func start() -> Bool { session.start() }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         UIApplication.shared.connectedScenes

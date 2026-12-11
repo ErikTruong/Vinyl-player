@@ -50,17 +50,17 @@ struct SearchView: View {
             .onChange(of: query) { _ in
                 searchTask?.cancel()
                 let q = query.trimmingCharacters(in: .whitespaces)
-                guard q.count >= 2 else { results = nil; return }
+                guard q.count >= 2 else { results = nil; loading = false; return }
                 searchTask = Task {
                     try? await Task.sleep(nanoseconds: 400_000_000)
                     guard !Task.isCancelled else { return }
                     loading = true
+                    defer { if !Task.isCancelled { loading = false } }
                     do {
                         let svc = try await auth.makeService()
                         let r = try await svc.search(q)
                         if !Task.isCancelled { results = r }
                     } catch { }
-                    loading = false
                 }
             }
         }

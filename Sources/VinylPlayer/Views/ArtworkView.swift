@@ -15,13 +15,15 @@ final class ImageLoader: ObservableObject {
         guard image(for: url) == nil, !inFlight.contains(url) else { return }
         inFlight.insert(url)
         Task.detached { [weak self] in
-            guard let self, let u = URL(string: url),
-                  let (data, _) = try? await URLSession.shared.data(from: u),
-                  let img = UIImage(data: data) else { return }
+            var img: UIImage?
+            if let u = URL(string: url), let (data, _) = try? await URLSession.shared.data(from: u) {
+                img = UIImage(data: data)
+            }
             await MainActor.run {
-                self.cache.setObject(img, forKey: url as NSString)
-                self.inFlight.remove(url)
-                self.objectWillChange.send()
+                guard let self else { return }
+                if let img { self.cache.setObject(img, forKey: url as NSString) }
+                self.inFlight.remove(url)   // always clear so failures can retry
+                if img != nil { self.objectWillChange.send() }
             }
         }
     }

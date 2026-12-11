@@ -77,6 +77,9 @@ struct SpotifyService {
             if http?.statusCode == 204 || data.isEmpty { return nil }
             return try JSONDecoder().decode(T.self, from: data)
         case 401: throw SpotifyError.unauthorized
+        case 429:
+            let ra = http?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init) ?? 5
+            throw SpotifyError.rateLimited(retryAfter: ra)
         case 403: throw SpotifyError.http(403, String(data: data, encoding: .utf8) ?? "forbidden")
         case 404:
             let bodyStr = String(data: data, encoding: .utf8) ?? ""

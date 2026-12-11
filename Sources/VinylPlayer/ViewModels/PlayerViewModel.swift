@@ -21,6 +21,7 @@ final class PlayerViewModel: ObservableObject {
     private var spinBaseDate = Date()
 
     private var pollTask: Task<Void, Never>?
+    private var pollPauseUntil = Date()      // 429 backoff gate
     private let auth = AuthManager.shared
 
     var fraction: Double {
@@ -48,12 +49,14 @@ final class PlayerViewModel: ObservableObject {
     func stopPolling() { pollTask?.cancel(); pollTask = nil }
 
     private func sample() async {
+        guard Date() >= pollPauseUntil else { return }   // honoring Retry-After
         do {
             let token = try await auth.currentToken()
             let state = try await SpotifyService(token: token).playerState()
             guard !Task.isCancelled else { return }
 
             let wasPlaying = isPlaying
+            let angleNow = spinAngle(at: Date())   // capture BEFORE isPlaying mutates
             if let s = state {
                 hasSession = true
                 isPlaying = s.isPlaying
@@ -70,12 +73,15 @@ final class PlayerViewModel: ObservableObject {
                 track = nil
             }
             if wasPlaying != isPlaying {
-                spinBaseAngle = spinAngle(at: Date())
+                spinBaseAngle = angleNow
                 spinBaseDate = Date()
             }
             statusMessage = nil
         } catch SpotifyError.unauthorized {
-            statusMessage = "Spotify session expired — sign in again in Settings."
+            statusMessage = "Spotify session expired — sign in again."
+            auth.signOut()   // dead token: return to login instead of polling forever
+        } catch SpotifyError.rateLimited(let retry) {
+            pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
             // transient network/API hiccup — keep last state, don't spam the UI
         }
@@ -132,6 +138,9 @@ final class PlayerViewModel: ObservableObject {
             await sample()
         } catch SpotifyError.noActiveDevice {
             statusMessage = SpotifyError.noActiveDevice.errorDescription
+        } catch SpotifyError.unauthorized {
+            statusMessage = SpotifyError.unauthorized.errorDescription
+            auth.signOut()
         } catch {
             statusMessage = error.localizedDescription
         }
