@@ -255,13 +255,13 @@ function arm() {
   const L  = R*1.30;                              // FIXED arm length — never changes
   const D  = Math.hypot(px-cx, py-cy);
   const phi = Math.atan2(cy-py, cx-px);
-  const cosB = rho => (rho*rho - D*D - L*L) / (2*D*L);
+  const cosB = rho => (D*D + L*L - rho*rho) / (2*D*L);
   const b0 = Math.acos(cosB(R*0.92)), b1 = Math.acos(cosB(R*0.18));
   return {px,py,L,D,phi,b0,b1};
 }
 function geo(f) {
   const a = arm();
-  const b = (f === null) ? a.b0 - 0.22 : a.b0 + (a.b1 - a.b0) * f;  // linear in progress
+  const b = (f === null) ? a.b0 + 0.22 : a.b0 + (a.b1 - a.b0) * f;  // linear in progress
   const psi = a.phi - b;
   return {px:a.px, py:a.py, sx:a.px + a.L*Math.cos(psi), sy:a.py + a.L*Math.sin(psi), ang:psi};
 }
