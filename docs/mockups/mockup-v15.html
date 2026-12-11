@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vinyl Player — Mockup v15</title>
+<style>
+  :root { --bg:#0d0d0f; --card:#17171a; --fg:#f2f2f5; --dim:#8b8b93; --accent:#ff9f0a; --green:#30d158; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { background:#000; color:var(--fg); font-family:-apple-system,'SF Pro Display','Segoe UI',Roboto,sans-serif;
+         display:flex; min-height:100vh; align-items:center; justify-content:center; gap:28px; padding:12px; flex-wrap:wrap; }
+  .notes { max-width:250px; color:var(--dim); font-size:13px; line-height:1.55; }
+  .notes h1 { color:var(--fg); font-size:17px; margin-bottom:8px; }
+  .notes b { color:var(--fg); }
+  .notes .row { margin:10px 0; display:flex; gap:8px; flex-wrap:wrap; }
+  .notes button { background:var(--card); color:var(--fg); border:1px solid #2c2c31; border-radius:8px;
+                  padding:6px 10px; font-size:12px; cursor:pointer; }
+  .notes button.on { border-color:var(--accent); color:var(--accent); }
+
+  .phone { width:466px; height:678px; background:var(--bg); transition:background-color .9s ease; border-radius:46px; border:3px solid #26262b;
+           position:relative; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.7); transition:width .35s ease; }
+  .phone.inner { width:951px; height:669px; }
+  .island { position:absolute; top:14px; left:50%; transform:translateX(-50%); width:12px; height:12px;
+            background:#000; border-radius:50%; z-index:50; border:1px solid #1c1c20; }
+
+  /* dock: bottom bar folded; transparent vertical rail unfolded */
+  .dock { position:absolute; top:0; right:0; bottom:0; width:84px; display:flex; flex-direction:column;
+          align-items:center; background:transparent; padding:20px 0 20px; gap:26px; z-index:40; }
+  .tab { flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+         font-size:10px; color:var(--dim); cursor:pointer; }
+  .tab svg { width:22px; height:22px; fill:var(--dim); }
+  .tab.on, .tab.on svg { color:var(--accent); fill:var(--accent); }
+  .phone.inner .dock { padding-top:100px; }
+
+  .screen { position:absolute; top:0; left:0; right:84px; bottom:0; display:none; flex-direction:column; padding-top:26px; }
+  .screen.on { display:flex; }
+  .phone.inner .screen { padding-top:26px; }
+
+  /* player */
+  #scr-player .stage-col { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .side-col { display:none; }
+  .phone.inner #scr-player { flex-direction:row; }
+  .phone.inner #scr-player .stage-col { flex:3; }
+  .phone.inner .side-col { flex:1; display:flex; flex-direction:column; padding:60px 10px 14px; gap:8px;
+                           background:transparent; }
+  .side-col .seg { margin:0 0 8px; }
+  .side-head { font-size:11px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); }
+  .queue { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:4px; scrollbar-width:thin; }
+  .q-item { display:flex; gap:8px; align-items:center; padding:6px; border-radius:10px; cursor:pointer; }
+  .q-item:hover { background:#1a1a1e; }
+  .q-item.cur { background:rgba(255,159,10,.14); }
+  .q-art { width:38px; height:38px; border-radius:6px; flex:none; }
+  .q-meta { min-width:0; flex:1; }
+  .q-t { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .q-a { font-size:10px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .q-d { font-size:10px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .q-item.cur .q-t { color:var(--accent); }
+  .side-time { font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums; text-align:center; }
+
+  .stage { flex:1; position:relative; }
+  .record { position:absolute; border-radius:50%;
+            background:
+              repeating-radial-gradient(circle at 50% 50%, #101013 0 2px, #17171b 2px 3px, #101013 3px 8px),
+              radial-gradient(circle at 38% 32%, #2a2a30 0%, #0a0a0c 60%);
+            box-shadow:0 18px 40px rgba(0,0,0,.65), inset 0 0 0 2px #2c2c33; }
+  .record .spin { position:absolute; inset:0; border-radius:50%; animation:spin 1.8s linear infinite; animation-play-state:paused; }
+  .playing .record .spin { animation-play-state:running; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .label { position:absolute; border-radius:50%; overflow:hidden; }
+  .label .art { position:absolute; inset:0; }
+  .label .hole { position:absolute; width:10px; height:10px; background:#000; border-radius:50%;
+                 top:50%; left:50%; transform:translate(-50%,-50%); box-shadow:0 0 0 2px rgba(255,255,255,.08); }
+  .sheen { position:absolute; inset:0; border-radius:50%; pointer-events:none;
+           background:conic-gradient(from 210deg, rgba(255,255,255,.10), transparent 25%, rgba(255,255,255,.05) 50%, transparent 75%, rgba(255,255,255,.10)); }
+  svg.arm { position:absolute; inset:0; z-index:20; }
+  svg.arm .hit { stroke:transparent; stroke-width:56; stroke-linecap:round; pointer-events:stroke; cursor:grab; }
+  .scrubtip { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(60,60,66,.75);
+              backdrop-filter:blur(14px); padding:8px 16px; border-radius:20px; font-size:20px; font-weight:700;
+              font-variant-numeric:tabular-nums; display:none; z-index:30; }
+  .controls { padding:2px 26px 14px; text-align:center; }
+  .tname { font-size:19px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tartist { font-size:14px; color:var(--dim); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .times { display:flex; justify-content:space-between; color:var(--dim); font-size:12px;
+           font-variant-numeric:tabular-nums; margin:10px 8px 2px; }
+  .btns { display:flex; align-items:center; justify-content:center; gap:40px; margin-top:2px; }
+  .btns button { background:none; border:none; color:var(--fg); cursor:pointer; }
+  .btns svg { fill:var(--fg); }
+  .btns .pp svg { width:62px; height:62px; }
+  .btns .sk svg { width:26px; height:26px; }
+  .phone.inner .controls .tname, .phone.inner .controls .tartist, .phone.inner .controls .times { display:none; }
+  .nosession { text-align:center; color:var(--dim); font-size:13px; padding:4px 30px 8px; display:none; }
+  .nosession button { margin-top:8px; background:var(--accent); color:#000; border:none; border-radius:10px;
+                      padding:8px 18px; font-weight:600; cursor:pointer; }
+  .nosession.show { display:block; }
+
+  /* lists */
+  .listscr { padding-top:56px; overflow-y:auto; }
+  .listscr h2 { font-size:26px; font-weight:800; padding:0 18px 10px; }
+  .seg { display:flex; gap:6px; background:#1c1c21; margin:0 16px 10px; padding:3px; border-radius:9px; }
+  .seg div { flex:1; text-align:center; font-size:13px; padding:6px; border-radius:7px; color:var(--dim); cursor:pointer; }
+  .seg .on { background:#38383e; color:var(--fg); }
+  .searchbox { margin:0 16px 12px; background:#1c1c21; border-radius:10px; padding:9px 12px; color:var(--dim); font-size:15px; }
+  .row-item { display:flex; align-items:center; gap:12px; padding:8px 16px; cursor:pointer; }
+  .row-item:active { background:#1a1a1e; }
+  .row-item.cur { background:rgba(255,159,10,.14); border-radius:10px; }
+  .art-s { width:46px; height:46px; border-radius:6px; flex:none; }
+  .meta { flex:1; min-width:0; }
+  .meta .t { font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .meta .a { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dur { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
+  .sethead { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); padding:18px 18px 4px; }
+  .setsub { font-size:13px; font-weight:600; color:var(--fg); padding:16px 18px 4px; }
+  .optgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:4px 16px; }
+  .opt { display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 4px 8px;
+         border:1px solid #2c2c31; border-radius:12px; cursor:pointer; text-align:center; }
+  .opt.sel { border-color:var(--accent); background:rgba(255,159,10,.10); }
+  .opt .lbl { font-size:11px; color:var(--dim); line-height:1.25; }
+  .opt.sel .lbl { color:var(--accent); }
+  .dot { width:34px; height:34px; border-radius:50%; }
+  .sw { width:44px; height:26px; border-radius:13px; background:#38383e; position:relative; flex:none; transition:.2s; }
+  .sw::after { content:''; position:absolute; width:22px; height:22px; border-radius:50%; background:#fff; top:2px; left:2px; transition:.2s; }
+  .sw.on { background:var(--green); } .sw.on::after { left:20px; }
+  .playall { margin:4px 16px 10px; display:inline-flex; align-items:center; gap:8px; color:var(--green); font-weight:700; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<div class="notes">
+  <h1>Vinyl Player — Mockup v15</h1>
+  Owner notes: transparent right rail (no visible division) · queue/playlist scroll panel replaces the single cover · controls tucked closer to the turntable.<br><br>
+  <b>Try:</b> ▶ play · <b>drag the tonearm</b> to seek · tap a queue item to jump · screen toggles ↓
+  <div class="row">
+    <button id="btnOuter">Folded (outer)</button>
+    <button id="btnInner" class="on">Unfolded (inner)</button>
+  </div>
+  <div class="row"><button id="btnSession" class="on">Spotify session: ON</button></div>
+  <div class="row">Demo speed: <button data-sp="1">1× (real)</button><button data-sp="30" class="on">30×</button><button data-sp="120">120×</button></div>
+  <p style="margin-top:10px">Iteration log: <b>v15</b> — Settings redesign: titled groups with horizontal option tiles, 3 per row. <b>v14</b> — record style (black/clear/picture disc) + spin direction settings; crease line removed. <b>v13</b> — Settings: needle style picker (5 styles, live) + background-tint toggle. <b>v12</b> — bigger center cover (label Ø0.95R); needle now ends at the label edge like real hardware. <b>v11</b> — arm redraws every playback tick (was frozen mid-song); demo-speed control. <b>v10</b> — rigid tonearm: constant length, arc sweep, angular speed = sweep/song-duration. <b>v9</b> — Back removed; side panel toggles Queue/Playlist (default Queue). <b>v8</b> — dock order Playlist/Queue/Search/Settings/Home/Back with history back. <b>v7</b> — background tints to dominant cover color (CIAreaAverage in native port). <b>v6</b> — unfolded is LANDSCAPE 951×669 with vertical center crease (owner correction). <b>v5</b> — true iPhone Duo geometry: 466×678 folded / 951×669 unfolded landscape, 84pt vertical rail on BOTH displays, occlusion zone. <b>v4</b> — record moved to upper-center (x unchanged). <b>v3</b> — transparent rail, scrolling queue panel, controls closer to record. <b>v2</b> — ¾/¼ split + vertical dock. <b>v1</b> — first mockup.</p>
+</div>
+
+<div class="phone inner" id="phone">
+  <div class="island"></div>
+
+  <!-- PLAYER -->
+  <div class="screen on" id="scr-player">
+    <div class="stage-col">
+      <div class="stage" id="stage">
+        <div class="record" id="record">
+          <div class="spin" id="spin">
+            <div class="label" id="label"><div class="art" id="art"></div><div class="hole"></div></div>
+          </div>
+          <div class="sheen"></div>
+        </div>
+        <svg class="arm" id="armSvg">
+          <g id="armG">
+            <line id="armHit" class="hit"/>
+            <path id="armLine" fill="none" stroke="#b9b9c0" stroke-width="9" stroke-linecap="round"/>
+            <circle id="armWeight" r="17" fill="#4a4a52"/>
+            <circle id="armPivot" r="22" fill="#2a2a30" stroke="#5a5a63" stroke-width="2"/>
+            <g id="head"><rect x="-13" y="-6" width="26" height="12" rx="2" fill="#d8d8de"/>
+                         <circle cx="-13" r="2.6" fill="#333"/></g>
+          </g>
+        </svg>
+        <div class="scrubtip" id="scrubtip">0:00</div>
+      </div>
+      <div class="nosession" id="nosession">
+        Open Spotify and play anything to start
+        <br><button>Open Spotify</button>
+      </div>
+      <div class="controls">
+        <div class="tname" id="tname">—</div>
+        <div class="tartist" id="tartist">—</div>
+        <div class="times"><span id="tCur">0:00</span><span id="tRem">-0:00</span></div>
+        <div class="btns">
+          <button class="sk" id="bPrev"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+          <button class="pp" id="bPlay"><svg viewBox="0 0 24 24"><path id="ppPath" d="M8 5v14l11-7z"/></svg></button>
+          <button class="sk" id="bNext"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="side-col">
+      <div class="seg" id="sideSeg"><div class="on" data-v="queue">Queue</div><div data-v="pl">Playlist</div></div>
+      <div class="queue" id="queue"></div>
+      <div class="side-time" id="sTime">0:00 / 0:00</div>
+    </div>
+  </div>
+
+  <!-- QUEUE -->
+  <div class="screen listscr" id="scr-queue">
+    <h2>Queue</h2>
+    <div id="queueFull"></div>
+  </div>
+
+  <!-- SEARCH -->
+  <div class="screen listscr" id="scr-search">
+    <h2>Search</h2>
+    <div class="searchbox">🔍 Songs, artists, albums…</div>
+    <div class="seg"><div class="on" id="segT">Tracks</div><div id="segP">Playlists</div></div>
+    <div id="searchList"></div>
+  </div>
+
+  <!-- PLAYLISTS -->
+  <div class="screen listscr" id="scr-play">
+    <h2>Your Playlists</h2>
+    <div id="plList"></div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div class="screen listscr" id="scr-set">
+    <h2>Settings</h2>
+    <h3 class="sethead">Customization</h3>
+    <div class="setsub">Needle style</div>
+    <div class="optgrid" id="needleRows"></div>
+    <div class="setsub">Record style</div>
+    <div class="optgrid" id="recRows"></div>
+    <div class="setsub">Spin direction</div>
+    <div class="optgrid" id="spinRows"></div>
+    <div class="row-item" id="tintRow"><div class="meta"><div class="t">Cover-tinted background</div></div><div class="sw on" id="tintSw"></div></div>
+    <h3 class="sethead">General</h3>
+    <div class="row-item"><div class="meta"><div class="t" style="color:#ff453a">Sign out of Spotify</div></div></div>
+    <div class="row-item"><div class="meta"><div class="t">App</div></div><div class="dur">Vinyl Player 0.1</div></div>
+    <div class="row-item"><div class="meta"><div class="t">Playback</div></div><div class="dur">Spotify Web API</div></div>
+  </div>
+
+  <div class="dock">
+    <div style="width:44px;height:44px;border-radius:50%;background:#1c1c21;border:1px solid #2c2c31;flex:none"></div>
+    <div class="tab" data-s="play"><svg viewBox="0 0 24 24"><path d="M4 6H2v14a2 2 0 0 0 2 2h14v-2H4V6zm16-4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg>Playlist</div>
+    <div class="tab" data-s="queue"><svg viewBox="0 0 24 24"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zm10-6v8l6-4z"/></svg>Queue</div>
+    <div class="tab" data-s="search"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>Search</div>
+    <div class="tab" data-s="set"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58-2-3.46-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54h-4l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96-2 3.46 2.03 1.58a7.07 7.07 0 0 0 0 1.88L2.43 14.5l2 3.46 2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54h4l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96 2-3.46zM12 15.5A3.5 3.5 0 1 1 15.5 12 3.5 3.5 0 0 1 12 15.5z"/></svg>Settings</div>
+    <div class="tab on" data-s="player"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>Home</div>
+  </div>
+</div>
+
+<script>
+const TRACKS = [
+  { name:"Midnight City", artist:"M83", dur:243, art:"linear-gradient(135deg,#0f2027,#2c5364)" },
+  { name:"Redbone", artist:"Childish Gambino", dur:327, art:"linear-gradient(135deg,#7a1f1f,#e0a458)" },
+  { name:"Nightcall", artist:"Kavinsky", dur:258, art:"linear-gradient(135deg,#0b0b2a,#ff6a00)" },
+  { name:"A Real Hero", artist:"College & Electric Youth", dur:269, art:"linear-gradient(135deg,#123,#7ec8e3)" },
+  { name:"Resonance", artist:"HOME", dur:213, art:"linear-gradient(135deg,#3a1c71,#d76d77)" },
+  { name:"Snowblind", artist:"Kavinsky", dur:234, art:"linear-gradient(135deg,#153e75,#4aa3df)" },
+  { name:"Turbo Killer", artist:"Carpenter Brut", dur:355, art:"linear-gradient(135deg,#870000,#190a05)" },
+  { name:"Tech Noir", artist:"Carpenter Brut", dur:293, art:"linear-gradient(135deg,#232526,#ff512f)" },
+  { name:"Instant Crush", artist:"Daft Punk", dur:337, art:"linear-gradient(135deg,#606c88,#3f4c6b)" },
+];
+const PLAYLISTS = [
+  { name:"Late Drive", sub:"28 songs", art:"linear-gradient(135deg,#200122,#6f0000)" },
+  { name:"Synthwave Essentials", sub:"54 songs", art:"linear-gradient(135deg,#41295a,#2f0743)" },
+];
+
+let idx = 0, playing = false, progress = 0, hasSession = true, demoSpeed = 30;
+const NEEDLES = {
+  standard:{name:'Standard Silver', stroke:'#b9b9c0', w:9,  wt:17, head:'#d8d8de', hw:26, hh:12, curve:0},
+  scurve:  {name:'S-Curve Hi-Fi',   stroke:'#c7c7cf', w:8,  wt:15, head:'#d8d8de', hw:24, hh:11, curve:0.22},
+  carbon:  {name:'Carbon Black',    stroke:'#3a3a40', w:13, wt:20, head:'#1e1e22', hw:28, hh:14, curve:0},
+  brass:   {name:'Vintage Brass',   stroke:'#c9a24b', w:9,  wt:18, head:'#e0c07a', hw:26, hh:12, curve:0.12},
+  minimal: {name:'Minimal Wire',    stroke:'#e6e6ec', w:4,  wt:10, head:'#e6e6ec', hw:16, hh:7,  curve:0},
+};
+let needleStyle = 'standard', tintOn = true, recordStyle = 'black', spinDir = 1;
+let scrub = null, lastQueueIdx = -1, sideView = 'queue';
+const $ = id => document.getElementById(id);
+const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+function layout() {
+  const st = $('stage'), r = $('record');
+  const S = Math.min(st.clientWidth, st.clientHeight) * 0.98;
+  const R = S * 0.40, cx = st.clientWidth/2, cy = Math.max(st.clientHeight * 0.42, R*0.88 + 30);  // v4: upper-center
+  r.style.width = r.style.height = R*2 + 'px';
+  r.style.left = cx-R+'px'; r.style.top = cy-R+'px';
+  const L = R*0.95;  // v12: big center cover
+  $('label').style.width = $('label').style.height = L+'px';
+  $('label').style.left = $('label').style.top = (R-L/2)+'px';
+  $('armSvg').setAttribute('width', st.clientWidth); $('armSvg').setAttribute('height', st.clientHeight);
+  return {R,cx,cy};
+}
+let G = layout(); addEventListener('resize', () => { G = layout(); drawArm(); });
+
+function arm() {
+  const {R,cx,cy} = G;
+  const px = cx + R*1.15, py = cy - R*0.55;      // fixed pivot
+  const L  = R*1.30;                              // FIXED arm length — never changes
+  const D  = Math.hypot(px-cx, py-cy);
+  const phi = Math.atan2(cy-py, cx-px);
+  const cosB = rho => (D*D + L*L - rho*rho) / (2*D*L);
+  const b0 = Math.acos(cosB(R*0.92)), b1 = Math.acos(cosB(R*0.55));  // end at label edge
+  return {px,py,L,D,phi,b0,b1};
+}
+function geo(f) {
+  const a = arm();
+  const b = (f === null) ? a.b0 + 0.22 : a.b0 + (a.b1 - a.b0) * f;  // linear in progress
+  const psi = a.phi - b;
+  return {px:a.px, py:a.py, sx:a.px + a.L*Math.cos(psi), sy:a.py + a.L*Math.sin(psi), ang:psi};
+}
+function drawArm() {
+  const f = hasSession ? Math.min(Math.max((scrub ?? progress)/TRACKS[idx].dur,0),1) : null;
+  const g = geo(f);
+  const st = NEEDLES[needleStyle];
+  const dx=g.sx-g.px, dy=g.sy-g.py, len=Math.hypot(dx,dy)||1;
+  const nx=-dy/len, ny=dx/len;
+  const qx=(g.px+g.sx)/2+nx*len*st.curve, qy=(g.py+g.sy)/2+ny*len*st.curve;
+  const line=$('armLine');
+  line.setAttribute('d', st.curve ? `M${g.px},${g.py} Q${qx},${qy} ${g.sx},${g.sy}` : `M${g.px},${g.py} L${g.sx},${g.sy}`);
+  line.setAttribute('stroke', st.stroke); line.setAttribute('stroke-width', st.w);
+  const ang = st.curve ? Math.atan2(g.sy-qy, g.sx-qx) : g.ang;
+  const set = (id,a) => { const el=$(id); for(const k in a) el.setAttribute(k,a[k]); };
+  set('armHit',{x1:g.px,y1:g.py,x2:g.sx,y2:g.sy});
+  set('armPivot',{cx:g.px,cy:g.py});
+  set('armWeight',{cx:g.px+14,cy:g.py-12,r:st.wt,fill:st.stroke});
+  const hr=$('head').querySelector('rect');
+  { const a={x:-st.hw/2,y:-st.hh/2,width:st.hw,height:st.hh,fill:st.head}; for(const k in a) hr.setAttribute(k,a[k]); }
+  $('head').setAttribute('transform',`translate(${g.sx},${g.sy}) rotate(${ang*180/Math.PI})`);
+}
+function renderQueue() {
+  const key = idx + '|' + sideView;
+  if (key === lastQueueIdx) return;
+  lastQueueIdx = key;
+  let html = '';
+  for (let i = 0; i < TRACKS.length; i++) {
+    const j = sideView==='queue' ? (idx + i) % TRACKS.length : i;
+    const cur = sideView==='queue' ? i===0 : j===idx;
+    const t = TRACKS[j];
+    html += `<div class="q-item${cur?' cur':''}" data-j="${j}">
+      <div class="q-art" style="background:${t.art}"></div>
+      <div class="q-meta"><div class="q-t">${cur?'▶ ':''}${t.name}</div><div class="q-a">${t.artist}</div></div>
+      <div class="q-d">${fmt(t.dur)}</div></div>`;
+  }
+  let full = '';
+  for (let i = 0; i < TRACKS.length; i++) {
+    const j = (idx + i) % TRACKS.length, t = TRACKS[j];
+    full += `<div class="row-item${i===0?' cur':''}" data-j="${j}">
+      <div class="art-s" style="background:${t.art}"></div>
+      <div class="meta"><div class="t">${i===0?'▶ ':''}${t.name}</div><div class="a">${t.artist}</div></div>
+      <div class="dur">${fmt(t.dur)}</div></div>`;
+  }
+  $('queue').innerHTML = html; $('queueFull').innerHTML = full;
+  const bindQ = root => root.querySelectorAll('[data-j]').forEach(el => el.onclick = () => {
+    idx = +el.dataset.j; progress = 0; playing = true; hasSession = true;
+    if (curScreen==='queue') show('player');
+    render();
+  });
+  bindQ($('queue')); bindQ($('queueFull'));
+}
+function artRGB(a){const m=a.match(/#[0-9a-f]{6}/gi)||['#222222'];let r=0,g=0,b=0;
+  m.forEach(h=>{r+=parseInt(h.slice(1,3),16);g+=parseInt(h.slice(3,5),16);b+=parseInt(h.slice(5,7),16)});
+  return [r/m.length,g/m.length,b/m.length];}
+function render() {
+  const t = TRACKS[idx];
+  $('tname').textContent = hasSession ? t.name : 'Nothing playing';
+  $('tartist').textContent = hasSession ? t.artist : 'Open Spotify and play anything to start';
+  $('art').style.background = t.art;
+  $('record').style.background = recordStyle==='picture'
+    ? `repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.22) 0 2px, rgba(0,0,0,.05) 2px 4px, rgba(0,0,0,.22) 4px 8px), ${t.art}`
+    : (recordStyle==='clear'
+       ? 'repeating-radial-gradient(circle at 50% 50%, rgba(200,210,225,.20) 0 2px, rgba(200,210,225,.06) 2px 3px, rgba(200,210,225,.14) 3px 8px), radial-gradient(circle at 38% 32%, rgba(160,175,195,.5) 0%, rgba(60,68,80,.55) 60%)'
+       : 'repeating-radial-gradient(circle at 50% 50%, #101013 0 2px, #17171b 2px 3px, #101013 3px 8px), radial-gradient(circle at 38% 32%, #2a2a30 0%, #0a0a0c 60%)');
+  $('spin').style.animationDirection = spinDir===1 ? 'normal' : 'reverse';
+  const rgb = artRGB(t.art).map(Math.round);
+  $('phone').style.backgroundColor = tintOn ? `rgb(${rgb.map(v=>Math.round(v*0.16)).join(',')})` : '';
+  $('stage').style.background = tintOn ? `radial-gradient(circle at 50% 42%, rgba(${rgb[0]},${rgb[1]},${rgb[2]},.14), transparent 62%)` : '';
+  $('nosession').classList.toggle('show', !hasSession);
+  const cur = scrub ?? progress;
+  $('tCur').textContent = fmt(cur); $('tRem').textContent = '-'+fmt(t.dur-cur);
+  $('sTime').textContent = fmt(cur)+' / '+fmt(t.dur);
+  $('ppPath').setAttribute('d', playing ? 'M6 5h4v14H6zm8 0h4v14h-4z' : 'M8 5v14l11-7z');
+  document.body.classList.toggle('playing', playing && hasSession);
+  renderQueue();
+  drawArm();
+}
+document.querySelectorAll('#sideSeg div').forEach(el => el.onclick = () => {
+  sideView = el.dataset.v;
+  document.querySelectorAll('#sideSeg div').forEach(x => x.classList.toggle('on', x===el));
+  render();
+});
+setInterval(() => { if (playing && hasSession && scrub===null) { progress += 0.25 * demoSpeed;
+  if (progress >= TRACKS[idx].dur) { idx=(idx+1)%TRACKS.length; progress=0; render(); } } }, 250);
+setInterval(() => { if (scrub===null) { const t=TRACKS[idx];
+  $('tCur').textContent=fmt(progress); $('tRem').textContent='-'+fmt(t.dur-progress);
+  $('sTime').textContent = fmt(progress)+' / '+fmt(t.dur);
+  drawArm(); } }, 250);
+
+$('bPlay').onclick = () => { if (!hasSession) return; playing = !playing; render(); };
+$('bNext').onclick = () => { idx=(idx+1)%TRACKS.length; progress=0; render(); };
+$('bPrev').onclick = () => { idx=(idx-1+TRACKS.length)%TRACKS.length; progress=0; render(); };
+
+const svg = $('armSvg');
+function pt(e){ const r = svg.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; }
+svg.addEventListener('pointerdown', e => {
+  if (!hasSession) return;
+  const [x,y] = pt(e); const g = geo(0.3);
+  if (Math.hypot(x-g.px,y-g.py) > G.R*2.4) return;
+  scrubAt(x,y); svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => { if (scrub!==null) { const [x,y]=pt(e); scrubAt(x,y); } });
+svg.addEventListener('pointerup', () => { if (scrub!==null) { progress = scrub; scrub=null; $('scrubtip').style.display='none'; render(); } });
+function scrubAt(x,y){
+  const a = arm();
+  let b = a.phi - Math.atan2(y-a.py, x-a.px);
+  b = ((b + Math.PI) % (2*Math.PI) + 2*Math.PI) % (2*Math.PI) - Math.PI;
+  const f = Math.min(Math.max((b - a.b0)/(a.b1 - a.b0), 0), 1);
+  scrub = f * TRACKS[idx].dur;
+  const tip = $('scrubtip'); tip.style.display='block'; tip.textContent = fmt(scrub);
+  render();
+}
+
+let curScreen='player', history=[];
+function show(scr){
+  curScreen=scr;
+  document.querySelectorAll('.tab[data-s]').forEach(x=>x.classList.toggle('on',x.dataset.s===scr));
+  document.querySelectorAll('.screen').forEach(x=>x.classList.remove('on'));
+  $('scr-'+scr).classList.add('on');
+  if (scr==='player') { G=layout(); drawArm(); }
+}
+document.querySelectorAll('.tab[data-s]').forEach(t => t.onclick = () => {
+  if (t.dataset.s===curScreen) return;
+  history.push(curScreen); show(t.dataset.s);
+});
+
+function rowHTML(o){ return `<div class="art-s" style="background:${o.art}"></div><div class="meta"><div class="t">${o.name}</div><div class="a">${o.sub||o.artist}</div></div><div class="dur">${o.dur?fmt(o.dur):''}</div>`; }
+function bindRows(){ $('searchList').querySelectorAll('.row-item').forEach(el=>el.onclick=()=>{idx=+el.dataset.i;progress=0;playing=true;hasSession=true;document.querySelector('.tab[data-s=player]').click();render();}); }
+$('searchList').innerHTML = TRACKS.map((t,i)=>`<div class="row-item" data-i="${i}">${rowHTML(t)}</div>`).join(''); bindRows();
+$('plList').innerHTML = `<div class="playall">▶ Play All</div>` + PLAYLISTS.map(p=>`<div class="row-item">${rowHTML(p)}</div>`).join('');
+$('segT').onclick=()=>{$('segT').classList.add('on');$('segP').classList.remove('on');$('searchList').innerHTML=TRACKS.map((t,i)=>`<div class="row-item" data-i="${i}">${rowHTML(t)}</div>`).join('');bindRows();};
+$('segP').onclick=()=>{$('segP').classList.add('on');$('segT').classList.remove('on');$('searchList').innerHTML=PLAYLISTS.map(p=>`<div class="row-item">${rowHTML(p)}</div>`).join('');};
+
+$('btnOuter').onclick=()=>{ $('phone').classList.remove('inner'); $('btnOuter').classList.add('on'); $('btnInner').classList.remove('on'); setTimeout(()=>{G=layout();drawArm();},400); };
+$('btnInner').onclick=()=>{ $('phone').classList.add('inner'); $('btnInner').classList.add('on'); $('btnOuter').classList.remove('on'); setTimeout(()=>{G=layout();drawArm();},400); };
+document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => {
+  demoSpeed = +b.dataset.sp;
+  document.querySelectorAll('[data-sp]').forEach(x => x.classList.toggle('on', x===b));
+});
+function renderNeedleRows(){
+  $('needleRows').innerHTML = Object.entries(NEEDLES).map(([k,st])=>`
+    <div class="opt${k===needleStyle?' sel':''}" data-n="${k}">
+      <svg width="46" height="26" viewBox="0 0 46 26"><path d="${st.curve?`M6,20 Q23,${20-26*st.curve} 40,8`:'M6,20 L40,8'}" stroke="${st.stroke}" stroke-width="${Math.min(st.w,10)}" fill="none" stroke-linecap="round"/></svg>
+      <div class="lbl">${st.name}</div></div>`).join('');
+  $('needleRows').querySelectorAll('[data-n]').forEach(el => el.onclick = () => {
+    needleStyle = el.dataset.n; renderNeedleRows(); drawArm();
+  });
+}
+function renderPicker(id,opts,cur,cb){
+  $(id).innerHTML = opts.map(([k,name,prev])=>`<div class="opt${k===cur?' sel':''}" data-k="${k}">${prev}<div class="lbl">${name}</div></div>`).join('');
+  $(id).querySelectorAll('[data-k]').forEach(el => el.onclick = () => cb(el.dataset.k));
+}
+const RECS=[
+ ['black','Black Vinyl','<div class="dot" style="background:radial-gradient(circle at 38% 32%,#2a2a30,#0a0a0c)"></div>'],
+ ['clear','Clear / Smoked','<div class="dot" style="background:radial-gradient(circle at 38% 32%,rgba(160,175,195,.6),rgba(60,68,80,.6))"></div>'],
+ ['picture','Picture Disc',`<div class="dot" style="background:${TRACKS[idx].art}"></div>`]];
+const SPINS=[
+ ['1','33⅓ RPM','<div style="font-size:24px">⟳</div>'],
+ ['-1','Reverse','<div style="font-size:24px">⟲</div>']];
+function refreshSettings(){
+  renderNeedleRows();
+  renderPicker('recRows',RECS,recordStyle,k=>{recordStyle=k;refreshSettings();render();});
+  renderPicker('spinRows',SPINS,String(spinDir),k=>{spinDir=+k;refreshSettings();render();});
+}
+refreshSettings();
+$('tintRow').onclick = () => { tintOn = !tintOn; $('tintSw').classList.toggle('on', tintOn); render(); };
+$('btnSession').onclick=()=>{ hasSession=!hasSession; playing=hasSession?playing:false; $('btnSession').textContent='Spotify session: '+(hasSession?'ON':'OFF'); $('btnSession').classList.toggle('on',hasSession); render(); };
+
+render();
+</script>
+</body>
+</html>
