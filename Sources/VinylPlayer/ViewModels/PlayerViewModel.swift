@@ -59,17 +59,9 @@ final class PlayerViewModel: ObservableObject {
 
     // MARK: - Up Next (v0.3: queue with context fallback)
 
-    /// True when the queue actually contains the current track (i.e. it is a
-    /// usable Up Next source, not stale leftovers).
-    private var queueHasCurrent: Bool {
-        guard let id = track?.id else { return false }
-        return queueItems.contains { $0.id == id }
-    }
-
-    /// v0.3.2: tracks the user queued from Search/long-press. Free accounts
-    /// often don't reflect queueAdd in GET /me/player/queue, so we track them
-    /// locally and show them immediately; entries drop when they become the
-    /// current track.
+    /// v0.3.2: tracks the user queued from Search/long-press. The queue API
+    /// doesn't always reflect adds promptly, so we track them locally and show
+    /// them immediately; entries drop when they become the current track.
     @Published var locallyQueued: [Track] = []
 
     /// Adds that couldn't be POSTed yet (device asleep) — flushed on the next
@@ -77,26 +69,28 @@ final class PlayerViewModel: ObservableObject {
     private var pendingQueueAdds: [Track] = []
 
     /// The single Up Next source consumed by QueueView, UpNextPanel and
-    /// MiniQueueStrip: locally-queued songs first (Spotify plays those
-    /// before the context's next track), then the real queue when it knows
-    /// the current track, else the playing playlist/album's tracks.
+    /// MiniQueueStrip: the REAL queue whenever it has anything (v0.3.6 — it
+    /// often omits the current track, which used to get the whole list thrown
+    /// away in favor of playlist order, mismatching actual skip order), else
+    /// the playing playlist/album's tracks as a best guess.
+    var upNextSource: [Track] {
+        if !queueItems.isEmpty { return queueItems }
+        return contextItems
+    }
+
+    /// Up Next list: current track first (if any), then locally-queued adds
+    /// (Spotify plays those before the queue's next track), then the real
+    /// queue / playlist continuation, deduped.
     var upNextItems: [Track] {
-        let base = rotateToCurrent(upNextSource)
         let curID = track?.id
         let pending = locallyQueued.filter { $0.id != curID }
         let pendingIDs = Set(pending.map(\.id))
         var out: [Track] = []
-        if let head = base.first, head.id == curID { out.append(head) }
+        if let t = track { out.append(t) }
+        let rest = rotateToCurrent(upNextSource).filter { $0.id != curID }
         out.append(contentsOf: pending)
-        out.append(contentsOf: base.filter { $0.id != curID && !pendingIDs.contains($0.id) })
+        out.append(contentsOf: rest.filter { !pendingIDs.contains($0.id) })
         return out
-    }
-
-    /// Same source WITHOUT rotation (UpNextPanel "Playlist" mode).
-    var upNextSource: [Track] {
-        if !queueItems.isEmpty && queueHasCurrent { return queueItems }
-        if !contextItems.isEmpty { return contextItems }
-        return queueItems
     }
 
     private func rotateToCurrent(_ items: [Track]) -> [Track] {
