@@ -304,6 +304,17 @@ playlist-detail 403 message now tells the truth.
 breaks the *synthesized* `encode(to:)` (no stored property for the new key) →
 declare such helpers `Decodable`, never `Codable`.
 
+## 2026-12-11 — v0.3.2: search was never going to work
+
+Third field report: search still broken. Live bisect found TWO stacked bugs,
+both invisible in my earlier smoke tests (which used limit=3, no market):
+- dev-mode search caps `limit` at **10**; the app sent 20 → 400 every time.
+- `market=from_token` needs `user-read-private`; we never requested it → 403.
+Fix: limit=10, scope added, plus 403→retry-without-market fallback. Also per
+owner: removed the Tracks/Playlists picker from Search (songs shown directly)
+and StartMusicPanel is now just the "Open Spotify" button — Spotify cannot be
+woken by API, so the playlist launcher was dead weight on a cold device.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
