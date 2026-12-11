@@ -211,6 +211,28 @@ before committing (`07650e0`).
 
 **Still unverified by a compiler** — first CI run is the real test.
 
+## 2026-12-10 — First CI builds: GREEN ✅
+
+GitHub connected (device-code auth, `gh` 2.107 installed to ~/.local/bin,
+git identity set repo-local). Public repo **ErikTruong/Vinyl-player**
+created and pushed; Actions ran on `macos-latest` (Xcode 26.6).
+
+- Run 1: 4 errors — `Int?` switch pattern (SpotifyService), throwing
+  `.task` closure (SearchView), `CIImage(uiImage:)` no-match (TintStore),
+  plus MainActor isolation warning on WebAuthSession.present.
+- Run 2: 2 errors — leftover `.some(let code)` pattern after the switch
+  fix; CIImage still. Fixed with `?? -1` + plain `default`, and
+  `CIImage(data:)` decode (skips UIImage entirely).
+- Run 3: **SUCCESS in 31 s.** Artifact `VinylPlayer-unsigned.ipa`
+  (342 KB) downloaded to `builds/` (gitignored? — verify before next push).
+
+**Caveat:** runner carries Xcode 26.6, not 27 — app will pillarbox on the
+Duo inner display until the runner image ships Xcode 27 (or we pin a
+newer image label). Functionality unaffected.
+
+**Next:** install on the iPhone Duo via SideStore/Sideloadly (free Apple
+ID signs the unsigned IPA locally; 7-day re-sign cadence).
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
