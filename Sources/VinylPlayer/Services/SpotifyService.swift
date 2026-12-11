@@ -35,14 +35,16 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/seek", query: ["position_ms": String(max(0, ms))])
     }
 
-    /// GET /me/player/queue — upcoming tracks. v0.3.7: accepts every known
-    /// item shape (plain track, {track:{...}}, {item:{...}}) since Spotify
-    /// has reshaped list payloads before (playlists /items migration).
+    /// GET /me/player/queue — upcoming tracks. v0.3.7 LIVE-VERIFIED: the
+    /// Feb-2026 API reshaped this response from {items:[...]} to
+    /// {currently_playing:{...}, queue:[...]} (plain track objects). Read
+    /// `queue` first, fall back to `items` for old-shape safety.
     func playerQueue(limit: Int = 30) async throws -> [Track] {
         guard let data = try await requestData(
             .GET, "/me/player/queue", query: ["limit": String(limit)])
         else { return [] }
-        guard let array = SpotifyJSON.object(from: data)["items"] as? [Any] else { return [] }
+        let obj = SpotifyJSON.object(from: data)
+        guard let array = (obj["queue"] ?? obj["items"]) as? [Any] else { return [] }
         var out: [Track] = []
         for element in array {
             guard JSONSerialization.isValidJSONObject(element),
