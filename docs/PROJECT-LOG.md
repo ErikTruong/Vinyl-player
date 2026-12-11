@@ -152,6 +152,15 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
   the 84 pt rail automatically; all layout math via GeometryReader, never
   fixed frames; keep scene-scoped @Observable so fold/unfold preserves state.
 
+- **v10–v11 (owner: "needle animation broken"):** replaced fake radial-slide arm
+  with rigid-arm kinematics (fixed length 1.30R, pivot (1.15R, −0.55R), arc
+  sweep β0→β1 linear in progress → angular speed scales with song length).
+  v11 fixed two bugs: law-of-cosines sign flip (stylus off-record) and the arm
+  never redrawing during the playback tick (frozen at song start). Added demo
+  speed control (1×/30×/120×) — real app polls progress and animates in real
+  time; same math ports to SwiftUI as an `animate` on the arm angle driven by
+  `progress` from the 1s poll.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
