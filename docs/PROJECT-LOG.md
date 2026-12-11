@@ -330,6 +330,15 @@ Fourth field report. Two Spotify-behavior fixes:
   track), deduped against the real queue, dropped when the song becomes
   current.
 
+## 2026-12-11 — v0.3.4: the resume ladder
+
+Pause > ~10 s fully DEREGISTERS the device (not just pauses the session) —
+resume and context-play both 404, no API can wake it. The play button now
+runs a ladder: plain resume → context restart → deep-link
+`spotify:track:ID` (Spotify launches AND plays the paused song; polling
+re-attaches in ~2 s) → web-player fallback. Under 10 s resumes in place;
+over 10 s it bounces through Spotify automatically instead of dead-ending.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
