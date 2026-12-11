@@ -339,6 +339,15 @@ runs a ladder: plain resume → context restart → deep-link
 re-attaches in ~2 s) → web-player fallback. Under 10 s resumes in place;
 over 10 s it bounces through Spotify automatically instead of dead-ending.
 
+## 2026-12-11 — v0.3.5: queue adds while Spotify sleeps
+
+Add-to-Queue POSTs need a live session; with the pause/lease dance the POST
+404'd and the add silently vanished (user: "queue shows playlist songs or
+nothing"). Now queueAdd is optimistic (song appears in Up Next instantly),
+rolls back on hard errors, and PARKS adds that hit noActiveDevice — the poll
+loop flushes parked adds the moment playback is back, with a "will be queued
+when it wakes" status note.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
