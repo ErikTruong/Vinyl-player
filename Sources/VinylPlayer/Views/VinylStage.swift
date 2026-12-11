@@ -6,18 +6,21 @@ struct VinylRecord: View {
     let diameter: CGFloat
     let angle: Double
     let artworkURL: String?
+    var recordStyle: String = RecordStyle.blackKey
+
+    /// v12/v17: big center cover — label diameter is 0.95·R (0.475·diameter).
+    private var labelDiameter: CGFloat { diameter * 0.475 }
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(Color(white: 0.07))
+            discFill
                 .overlay(Circle().stroke(Color(white: 0.25), lineWidth: 1))
                 .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
 
             grooves
 
             ArtworkView(url: artworkURL)
-                .frame(width: diameter * 0.36, height: diameter * 0.36)
+                .frame(width: labelDiameter, height: labelDiameter)
                 .clipShape(Circle())
                 .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 2))
 
@@ -35,20 +38,97 @@ struct VinylRecord: View {
         )
     }
 
+    @ViewBuilder
+    private var discFill: some View {
+        switch recordStyle {
+        case RecordStyle.clearKey:
+            // smoky translucent disc (mockup v14 "clear")
+            Circle().fill(
+                RadialGradient(colors: [Color(hex: 0xA0AFB8).opacity(0.50), Color(hex: 0x3C4450).opacity(0.55)],
+                               center: UnitPoint(x: 0.38, y: 0.32), startRadius: 0, endRadius: diameter * 0.62)
+            )
+        case RecordStyle.pictureKey:
+            // album artwork becomes the disc fill; grooves overlay on top
+            ArtworkView(url: artworkURL)
+                .clipShape(Circle())
+        default:
+            Circle().fill(Color(white: 0.07))
+        }
+    }
+
     private var grooves: some View {
-        Canvas { ctx, size in
+        let grooveColor: Color = recordStyle == RecordStyle.pictureKey
+            ? Color.black.opacity(0.22)
+            : Color.white.opacity(0.05)
+        return Canvas { ctx, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
             let R = size.width / 2
-            let labelR = R * 0.36
+            let labelR = R * 0.475
             var r = labelR + 6
             while r < R - 8 {
                 let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
-                ctx.stroke(Path(ellipseIn: rect), with: .color(.white.opacity(0.05)), lineWidth: 1)
+                ctx.stroke(Path(ellipseIn: rect), with: .color(grooveColor), lineWidth: 1)
                 r += 6
             }
             let edge = CGRect(x: 2, y: 2, width: size.width - 4, height: size.height - 4)
             ctx.stroke(Path(ellipseIn: edge), with: .color(.white.opacity(0.16)), lineWidth: 2)
         }
+    }
+}
+
+// MARK: - Rigid-arm kinematics (ported from mockup-v17.html arm()/geo())
+
+/// Fixed-length tonearm: the stylus rides a circle of radius L around the
+/// pivot; the sweep angle β solves the triangle pivot↔stylus↔record-center
+/// (law of cosines), so the arm length never changes as it sweeps.
+struct ArmGeometry {
+    let pivot: CGPoint
+    let L: CGFloat
+    let phi: Double
+    let beta0: Double   // β at outer groove (0.92R)
+    let beta1: Double   // β at label edge (0.55R)
+
+    init(center: CGPoint, radius R: CGFloat) {
+        // All math uses locals — a local func may not capture self before init finishes.
+        let dx = R * 1.15
+        let dy = R * 0.55
+        let pv = CGPoint(x: center.x + dx, y: center.y - dy)
+        let armL = R * 1.30
+        let D = hypot(dx, dy)
+        pivot = pv
+        L = armL
+        phi = atan2(Double(center.y - pv.y), Double(center.x - pv.x))
+        // β(ρ) = acos((D² + L² − ρ²) / (2DL))
+        func beta(_ rho: CGFloat) -> Double {
+            let cosB = Double(D * D + armL * armL - rho * rho) / (2.0 * Double(D * armL))
+            return acos(min(1.0, max(-1.0, cosB)))
+        }
+        beta0 = beta(R * 0.92)
+        beta1 = beta(R * 0.55)
+    }
+
+    /// Stylus angle ψ(f) = φ − β(f); parked (no session) rests at β0 + 0.22.
+    func psi(for fraction: Double?) -> Double {
+        let b: Double
+        if let f = fraction {
+            b = beta0 + (beta1 - beta0) * f
+        } else {
+            b = beta0 + 0.22
+        }
+        return phi - b
+    }
+
+    func stylus(atPsi psi: Double) -> CGPoint {
+        CGPoint(x: pivot.x + L * CGFloat(cos(psi)), y: pivot.y + L * CGFloat(sin(psi)))
+    }
+
+    /// Inverse map for scrubbing: touch point → play fraction.
+    func fraction(for touch: CGPoint) -> Double {
+        var b = phi - atan2(Double(touch.y - pivot.y), Double(touch.x - pivot.x))
+        b = ((b + Double.pi).truncatingRemainder(dividingBy: 2 * Double.pi) + 2 * Double.pi)
+            .truncatingRemainder(dividingBy: 2 * Double.pi) - Double.pi
+        let f = (b - beta0) / (beta1 - beta0)
+        return min(max(f, 0), 1)
     }
 }
 
@@ -63,63 +143,87 @@ struct Tonearm: View {
     let center: CGPoint      // record center in stage coords
     let radius: CGFloat      // record radius
     let position: ArmPosition
+    var needle: NeedleStyle = NeedleStyle.lookup(NeedleStyle.standardKey)
 
-    // stylus landing direction from record center (right side, slightly up)
-    private let playAngle: CGFloat = -.pi * 0.10
-    private let parkAngle: CGFloat = -.pi * 0.32
+    private var geo: ArmGeometry { ArmGeometry(center: center, radius: radius) }
 
-    private var pivot: CGPoint {
-        CGPoint(x: center.x + radius * 1.02, y: center.y - radius * 0.88)
-    }
-
-    private func stylus(_ pos: ArmPosition) -> CGPoint {
-        switch pos {
-        case .parked:
-            let r = radius * 1.04
-            return CGPoint(x: center.x + r * cos(parkAngle), y: center.y + r * sin(parkAngle))
-        case .at(let f):
-            let r = radius * (0.92 - 0.74 * f)
-            return CGPoint(x: center.x + r * cos(playAngle), y: center.y + r * sin(playAngle))
+    private var psi: Double {
+        switch position {
+        case .parked: return geo.psi(for: nil)
+        case .at(let f): return geo.psi(for: f)
         }
     }
 
     var body: some View {
-        let p = pivot
-        let s = stylus(position)
+        let g = geo
+        let p = g.pivot
+        let s = g.stylus(atPsi: psi)
+        // quadratic bow for S-curve needles (mockup drawArm: control = mid + normal·len·curve)
+        let dx = s.x - p.x
+        let dy = s.y - p.y
+        let q = CGPoint(x: (p.x + s.x) / 2 - dy * CGFloat(needle.curve),
+                        y: (p.y + s.y) / 2 + dx * CGFloat(needle.curve))
+        let headAngle = needle.curve != 0 ? atan2(Double(s.y - q.y), Double(s.x - q.x)) : psi
+
         ZStack {
-            // arm
-            Path { path in
-                path.move(to: p)
-                path.addLine(to: s)
-            }
-            .stroke(
-                LinearGradient(colors: [Color(white: 0.75), Color(white: 0.45)],
-                               startPoint: .top, endPoint: .bottom),
-                style: StrokeStyle(lineWidth: 9, lineCap: .round)
-            )
+            // arm (straight or bowed by needle style)
+            ArmPath(from: p, to: s, control: q, bowed: needle.curve != 0)
+                .stroke(needle.stroke,
+                        style: StrokeStyle(lineWidth: needle.width, lineCap: .round))
             // counterweight
-            Circle().fill(Color(white: 0.30))
-                .frame(width: 34, height: 34)
+            Circle().fill(needle.stroke)
+                .frame(width: needle.weight * 2, height: needle.weight * 2)
                 .position(x: p.x + 14, y: p.y - 12)
             // pivot base
             Circle().fill(Color(white: 0.18))
                 .overlay(Circle().stroke(Color(white: 0.4), lineWidth: 2))
                 .frame(width: 44, height: 44)
                 .position(p)
-            // headshell + needle
-            headshell(from: p, to: s).position(s)
+            // headshell + needle, rotated to the arm's stylus angle
+            headshell(angle: headAngle).position(s)
         }
         .contentShape(ArmHitShape(from: p, to: s))
     }
 
-    private func headshell(from p: CGPoint, to s: CGPoint) -> some View {
-        let a = atan2(s.y - p.y, s.x - p.x)
-        return Rectangle()
-            .fill(Color(white: 0.85))
-            .frame(width: 26, height: 12)
-            .overlay(Circle().fill(Color(white: 0.2)).frame(width: 5, height: 5).offset(x: -13))
-            .rotationEffect(.radians(a))
+    private func headshell(angle: Double) -> some View {
+        Rectangle()
+            .fill(needle.head)
+            .frame(width: needle.headW, height: needle.headH)
+            .overlay(
+                Circle().fill(Color(white: 0.2))
+                    .frame(width: 5, height: 5)
+                    .offset(x: -needle.headW / 2)
+            )
+            .rotationEffect(.radians(angle))
             .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
+    }
+
+    /// Straight line or quadratic bow between pivot and stylus.
+    /// Endpoints are animatable so the arm sweeps smoothly as progress changes.
+    private struct ArmPath: Shape {
+        var from: CGPoint
+        var to: CGPoint
+        var control: CGPoint
+        var bowed: Bool
+
+        var animatableData: AnimatablePair<CGPoint.AnimatableData, CGPoint.AnimatableData> {
+            get { AnimatablePair(from.animatableData, to.animatableData) }
+            set {
+                from.animatableData = newValue.first
+                to.animatableData = newValue.second
+            }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            var p = Path()
+            p.move(to: from)
+            if bowed {
+                p.addQuadCurve(to: to, control: control)
+            } else {
+                p.addLine(to: to)
+            }
+            return p
+        }
     }
 
     private struct ArmHitShape: Shape {
@@ -139,6 +243,7 @@ struct Tonearm: View {
 
 struct VinylStage: View {
     @ObservedObject var vm: PlayerViewModel
+    @ObservedObject var settings: SettingsStore = .shared
     let now: Date
 
     var body: some View {
@@ -152,10 +257,11 @@ struct VinylStage: View {
             ZStack {
                 VinylRecord(diameter: R * 2,
                             angle: vm.spinAngle(at: now),
-                            artworkURL: vm.track?.album.bestImage)
+                            artworkURL: vm.track?.album.bestImage,
+                            recordStyle: settings.recordStyle)
                     .position(center)
 
-                Tonearm(center: center, radius: R, position: armPos)
+                Tonearm(center: center, radius: R, position: armPos, needle: settings.needle)
                     .gesture(scrub(center: center, radius: R))
             }
             .animation(.easeInOut(duration: 0.9), value: vm.hasSession)
@@ -181,10 +287,9 @@ struct VinylStage: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard vm.hasSession else { return }
-                let dx = value.location.x - center.x
-                let dy = value.location.y - center.y
-                let dist = sqrt(dx * dx + dy * dy)
-                let f = min(max((0.92 * R - dist) / (0.74 * R), 0), 1)
+                // Invert the rigid-arm kinematics: touch angle → play fraction.
+                let g = ArmGeometry(center: center, radius: R)
+                let f = g.fraction(for: value.location)
                 let ms = Int(f * Double(vm.durationMs))
                 if vm.scrubbing { vm.updateScrub(atMs: ms) } else { vm.beginScrub(atMs: ms) }
             }

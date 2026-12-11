@@ -10,6 +10,9 @@ final class PlayerViewModel: ObservableObject {
     @Published var deviceName: String?
     @Published var statusMessage: String?
 
+    /// Upcoming tracks from GET /me/player/queue (v0.2 queue feature).
+    @Published var queueItems: [Track] = []
+
     // Progress
     @Published var progressMs: Int = 0
     @Published var durationMs: Int = 1
@@ -22,7 +25,13 @@ final class PlayerViewModel: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
     private var pollPauseUntil = Date()      // 429 backoff gate
+    private var lastQueueFetch = Date.distantPast
     private let auth = AuthManager.shared
+
+    /// Spin direction from Settings (v0.2 customization).
+    private var spinSign: Double {
+        UserDefaults.standard.string(forKey: "spinDirection") == SpinDirection.reverseKey ? -1 : 1
+    }
 
     var fraction: Double {
         let target = scrubPreviewMs ?? progressMs
@@ -31,7 +40,7 @@ final class PlayerViewModel: ObservableObject {
 
     func spinAngle(at date: Date) -> Double {
         guard isPlaying else { return spinBaseAngle }
-        return spinBaseAngle + date.timeIntervalSince(spinBaseDate) * 200.0 // 33⅓ RPM ≈ 200°/s
+        return spinBaseAngle + date.timeIntervalSince(spinBaseDate) * 200.0 * spinSign // 33⅓ RPM ≈ 200°/s
     }
 
     // MARK: - Lifecycle
@@ -57,6 +66,7 @@ final class PlayerViewModel: ObservableObject {
 
             let wasPlaying = isPlaying
             let angleNow = spinAngle(at: Date())   // capture BEFORE isPlaying mutates
+            var trackChanged = false
             if let s = state {
                 hasSession = true
                 isPlaying = s.isPlaying
@@ -64,6 +74,7 @@ final class PlayerViewModel: ObservableObject {
                 if let item = s.item, item.id != track?.id {
                     track = item
                     durationMs = max(item.durationMs, 1)
+                    trackChanged = true
                 }
                 if let p = s.progressMs { progressMs = p }
                 lastSample = Date()
@@ -71,10 +82,15 @@ final class PlayerViewModel: ObservableObject {
                 hasSession = false
                 isPlaying = false
                 track = nil
+                queueItems = []
             }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
                 spinBaseDate = Date()
+            }
+            // Queue: refresh on track change, otherwise at most every 10 s.
+            if hasSession, trackChanged || Date().timeIntervalSince(lastQueueFetch) > 10 {
+                await refreshQueue()
             }
             statusMessage = nil
         } catch SpotifyError.unauthorized {
@@ -110,6 +126,23 @@ final class PlayerViewModel: ObservableObject {
 
     func play(uri: String) {
         Task { await run { try await $0.play(uri: uri) } }
+    }
+
+    /// Tap-to-play from the queue panels (v0.2).
+    func playFromQueue(uri: String) { play(uri: uri) }
+
+    /// Pull GET /me/player/queue; keeps the previous list on transient errors.
+    func refreshQueue() async {
+        lastQueueFetch = Date()
+        guard hasSession else { queueItems = []; return }
+        do {
+            let token = try await auth.currentToken()
+            let items = try await SpotifyService(token: token).playerQueue()
+            guard !Task.isCancelled else { return }
+            queueItems = items
+        } catch {
+            // transient — keep last known queue
+        }
     }
 
     func play(playlist: Playlist, startingAt trackURI: String?) {

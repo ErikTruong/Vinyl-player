@@ -46,8 +46,13 @@ struct ControlsView: View {
                     .padding(.horizontal)
                 if msg.contains("device") {
                     Button("Open Spotify") {
-                        if let url = URL(string: "https://open.spotify.com") {
-                            UIApplication.shared.open(url)
+                        // Prefer the Spotify app deep link; fall back to the web.
+                        if let app = URL(string: "spotify-open://") {
+                            UIApplication.shared.open(app) { opened in
+                                if !opened, let web = URL(string: "https://open.spotify.com") {
+                                    UIApplication.shared.open(web)
+                                }
+                            }
                         }
                     }
                     .buttonStyle(.borderedProminent)

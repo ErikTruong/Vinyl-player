@@ -30,6 +30,14 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/seek", query: ["position_ms": String(max(0, ms))])
     }
 
+    /// GET /me/player/queue — upcoming tracks ({"items": [track, ...]}).
+    /// Queue items may carry `"id": null`; Track.id falls back to uri.
+    func playerQueue(limit: Int = 30) async throws -> [Track] {
+        let r: Paging<Track>? = try await request(
+            .GET, "/me/player/queue", query: ["limit": String(limit)])
+        return r?.items ?? []
+    }
+
     // MARK: - Browse
 
     func search(_ query: String) async throws -> SearchResults {
