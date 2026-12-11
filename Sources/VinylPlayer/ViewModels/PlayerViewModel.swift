@@ -35,6 +35,7 @@ final class PlayerViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var pollPauseUntil = Date()      // 429 backoff gate
     private var lastQueueFetch = Date.distantPast
+    private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
     private var lastContextFetchAt = Date.distantPast
     private var statusSetAt = Date.distantPast
@@ -64,12 +65,26 @@ final class PlayerViewModel: ObservableObject {
         return queueItems.contains { $0.id == id }
     }
 
+    /// v0.3.2: tracks the user queued from Search/long-press. Free accounts
+    /// often don't reflect queueAdd in GET /me/player/queue, so we track them
+    /// locally and show them immediately; entries drop when they become the
+    /// current track.
+    @Published var locallyQueued: [Track] = []
+
     /// The single Up Next source consumed by QueueView, UpNextPanel and
-    /// MiniQueueStrip: the real queue when it knows the current track,
-    /// otherwise the playing playlist/album's tracks (free accounts often
-    /// return an empty queue). Rotated to start at the current track.
+    /// MiniQueueStrip: locally-queued songs first (Spotify plays those
+    /// before the context's next track), then the real queue when it knows
+    /// the current track, else the playing playlist/album's tracks.
     var upNextItems: [Track] {
-        rotateToCurrent(upNextSource)
+        let base = rotateToCurrent(upNextSource)
+        let curID = track?.id
+        let pending = locallyQueued.filter { $0.id != curID }
+        let pendingIDs = Set(pending.map(\.id))
+        var out: [Track] = []
+        if let head = base.first, head.id == curID { out.append(head) }
+        out.append(contentsOf: pending)
+        out.append(contentsOf: base.filter { $0.id != curID && !pendingIDs.contains($0.id) })
+        return out
     }
 
     /// Same source WITHOUT rotation (UpNextPanel "Playlist" mode).
@@ -112,6 +127,7 @@ final class PlayerViewModel: ObservableObject {
             var trackChanged = false
             if let s = state {
                 hasSession = true
+                lastLiveSession = Date()
                 isPlaying = s.isPlaying
                 deviceName = s.device?.name
                 context = s.context
@@ -119,9 +135,17 @@ final class PlayerViewModel: ObservableObject {
                     track = item
                     durationMs = max(item.durationMs, 1)
                     trackChanged = true
+                    // A locally-queued song just started — it is no longer pending.
+                    locallyQueued.removeAll { $0.id == item.id }
                 }
                 if let p = s.progressMs { progressMs = p }
                 lastSample = Date()
+            } else if hasSession, Date().timeIntervalSince(lastLiveSession) < 90 {
+                // v0.3.2: free mobile Spotify returns 204 a few seconds after
+                // PAUSE even though the app is still open. Keep the last track
+                // on screen (paused) instead of dropping to the dead panel;
+                // the play button escalates to context-restart if needed.
+                isPlaying = false
             } else {
                 hasSession = false
                 isPlaying = false
@@ -130,6 +154,7 @@ final class PlayerViewModel: ObservableObject {
                 context = nil
                 contextItems = []
                 lastContextFetch = nil
+                locallyQueued = []
             }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
@@ -204,7 +229,23 @@ final class PlayerViewModel: ObservableObject {
         let wasPlaying = isPlaying
         spinBaseAngle = spinAngle(at: Date()); spinBaseDate = Date()
         isPlaying.toggle()
-        Task { await run { if wasPlaying { try await $0.pause() } else { try await $0.play(uri: nil) } } }
+        if wasPlaying {
+            Task { await run { try await $0.pause() } }
+            return
+        }
+        // Resume. On free mobile the session dies seconds after a pause
+        // (204 from /me/player) — escalate to restarting the last playlist/
+        // album context, which free accounts ARE allowed to do (v0.3.2).
+        Task {
+            await run { svc in
+                do {
+                    try await svc.play(uri: nil)
+                } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {
+                    guard let ctx = context?.uri else { throw SpotifyError.noActiveDevice }
+                    try await svc.play(contextURI: ctx)
+                }
+            }
+        }
     }
 
     func next() { Task { await run { try await $0.next() } } }
@@ -218,8 +259,16 @@ final class PlayerViewModel: ObservableObject {
     func playFromQueue(uri: String) { play(uri: uri) }
 
     /// POST /me/player/queue — the free-account-friendly way to add a song.
-    func queueAdd(uri: String) {
-        Task { await run { try await $0.queueAdd(uri: uri) } }
+    /// Also tracked locally: free accounts rarely reflect the add in
+    /// GET /me/player/queue, so the UI would otherwise never show it (v0.3.2).
+    func queueAdd(track: Track) {
+        Task { await run { svc in
+            try await svc.queueAdd(uri: track.uri)
+            if !locallyQueued.contains(where: { $0.id == track.id }) {
+                locallyQueued.append(track)
+                if locallyQueued.count > 30 { locallyQueued.removeFirst() }
+            }
+        } }
     }
 
     /// Start a playlist/album context on the active device (no device_id —

@@ -21,7 +21,7 @@ struct TrackActionsMenu: ViewModifier {
                 Label("Play Now", systemImage: "play.fill")
             }
             Button {
-                vm.queueAdd(uri: track.uri)
+                vm.queueAdd(track: track)
             } label: {
                 Label("Add to Queue", systemImage: "text.append")
             }
