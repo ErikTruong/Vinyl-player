@@ -93,8 +93,10 @@ struct SpotifyService {
             let bodyStr = String(data: data, encoding: .utf8) ?? ""
             if bodyStr.contains("NO_ACTIVE_DEVICE") || bodyStr.contains("404") { throw SpotifyError.noActiveDevice }
             throw SpotifyError.http(404, bodyStr)
-        case .some(let code): throw SpotifyError.http(code, String(data: data, encoding: .utf8) ?? "")
-        default: throw SpotifyError.network("no response")
+        default:
+            let code = http?.statusCode ?? -1
+            if code == -1 { throw SpotifyError.network("no response") }
+            throw SpotifyError.http(code, String(data: data, encoding: .utf8) ?? "")
         }
     }
 

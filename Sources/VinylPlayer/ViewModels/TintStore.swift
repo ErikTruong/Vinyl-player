@@ -43,9 +43,7 @@ private extension TintStore {
     nonisolated static func averageColor(from urlString: String) async -> Color? {
         guard let url = URL(string: urlString),
               let (data, _) = try? await URLSession.shared.data(from: url),
-              let image = UIImage(data: data) else { return nil }
-
-        let ci = CIImage(uiImage: image)
+              let ci = CIImage(data: data) else { return nil }
         guard !ci.extent.isEmpty else { return nil }
         let filter = CIFilter.areaAverage()
         filter.inputImage = ci
