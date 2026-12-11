@@ -275,6 +275,35 @@ Sideload war stories (all hit today, all real):
 3. First CI build → download artifact → Sideloadly (Windows boot) → install.
 4. On-device feedback loop: needle feel, spin speed, foldable layout pass.
 
+## 2026-12-11 — v0.3.1: Spotify's Feb-2026 dev-mode migration bites us
+
+Second field report: playlist detail empty + "sign out/in" red herring, queue
+still empty, search flaked, pause sometimes 403 "Restriction violated".
+Live-tested every endpoint with the user's real token — root cause found:
+
+- **`GET /playlists/{id}/tracks` is DEAD for dev-mode apps** (403 Forbidden,
+  even on playlists you own). Spotify's Feb-11-2026 change (existing apps
+  migrated Mar-9): replacement is **`GET /playlists/{id}/items`**, entries wrap
+  the track under `item` (was `track`), and items are only served for
+  playlists the user OWNS or collaborates on — no workaround, full access is
+  now commercial-partner-only.
+- **`POST /playlists/{id}/tracks` likewise dead** → `POST /items` with body
+  `{"items":[{"uri":...}]}`; needs BOTH `playlist-modify-private` AND
+  `playlist-modify-public` scopes (community-confirmed; private alone gives
+  "Insufficient client scope").
+- Batch endpoints gone (`GET /tracks?ids=` etc.), `GET /users/{id}` gone.
+- Migration guide: developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide
+
+**Fixes shipped:** /items for read+write, modify-public scope added (one more
+sign-out/in required), `Restriction violated` 403 → friendly "device asleep /
+ad playing" message + auto-refresh (was raw JSON dump), artwork prefetch for
+next 3 tracks (ImageLoader was cold every track), search silent retry,
+playlist-detail 403 message now tells the truth.
+
+**Compile gotcha:** adding a coding key to a struct with a custom `init(from:)`
+breaks the *synthesized* `encode(to:)` (no stored property for the new key) →
+declare such helpers `Decodable`, never `Codable`.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
