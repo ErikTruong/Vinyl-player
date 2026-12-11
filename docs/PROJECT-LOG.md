@@ -135,7 +135,9 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
 - Owner supplied `iphone-duo-display-and-ui-specs.md` + Apple's
   "Preparing your app for iPhone Duo" overview. Canonical copy:
   `~/storage/Reference/iphone-duo-specs.md` and `docs/iphone-duo-specs.md`.
-- Key geometry: outer 466×678 pt @3x (compact), inner 669×951 pt (regular).
+- Key geometry: outer 466×678 pt @3x portrait (compact); inner **landscape
+  951×669 pt W×H** (regular) — the spec table's "669 × 951" is H×W; crease is
+  vertical, panes side-by-side (owner correction, v6).
   iOS 27 puts the dock + island + status in an **84 pt vertical trailing rail
   on BOTH displays**; outer top inset 0 / bottom 34; inner top 82 / bottom 34;
   split view puts 84 pt control edges on the OUTER edges of each pane.
