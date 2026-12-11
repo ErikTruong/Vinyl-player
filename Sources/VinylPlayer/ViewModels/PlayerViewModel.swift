@@ -241,7 +241,7 @@ final class PlayerViewModel: ObservableObject {
                 do {
                     try await svc.play(uri: nil)
                 } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {
-                    guard let ctx = context?.uri else { throw SpotifyError.noActiveDevice }
+                    guard let ctx = self.context?.uri else { throw SpotifyError.noActiveDevice }
                     try await svc.play(contextURI: ctx)
                 }
             }
@@ -264,9 +264,9 @@ final class PlayerViewModel: ObservableObject {
     func queueAdd(track: Track) {
         Task { await run { svc in
             try await svc.queueAdd(uri: track.uri)
-            if !locallyQueued.contains(where: { $0.id == track.id }) {
-                locallyQueued.append(track)
-                if locallyQueued.count > 30 { locallyQueued.removeFirst() }
+            if !self.locallyQueued.contains(where: { $0.id == track.id }) {
+                self.locallyQueued.append(track)
+                if self.locallyQueued.count > 30 { self.locallyQueued.removeFirst() }
             }
         } }
     }
