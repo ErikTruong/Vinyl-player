@@ -203,13 +203,15 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
-    /// Fetch the playing context's tracks when the queue can't describe Up
-    /// Next. Re-fetches only when the context URI changes or the list is empty.
+    /// Fetch the playing context's tracks (playlist/album list — used by the
+    /// Playlist panel and as Up Next fallback). Re-fetches when the context
+    /// URI changes; throttled to 30 s per URI. v0.3.8: NOT gated on the
+    /// queue being empty anymore — that made the Playlist panel show a stale
+    /// playlist after switching.
     private func refreshContextTracksIfNeeded() async {
         guard let ctx = context,
               let id = ctx.spotifyID,
-              ctx.isPlaylist || ctx.isAlbum,
-              queueItems.isEmpty   // context list is only the fallback (v0.3.6)
+              ctx.isPlaylist || ctx.isAlbum
         else { return }
         // Same context: retry at most every 30 s (covers empty/failing lists).
         if id == lastContextFetch, Date().timeIntervalSince(lastContextFetchAt) < 30 { return }

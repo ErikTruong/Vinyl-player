@@ -68,11 +68,12 @@ struct UpNextPanel: View {
     @State private var mode = 0   // 0 = Queue, 1 = Playlist (default Queue)
     @State private var addToPlaylistTrack: Track?
 
-    /// Queue mode: upcoming order starting at the current track (context
-    /// fallback included via vm.upNextItems). Playlist mode: the same source
-    /// in original order, unrotated.
+    /// Queue mode: upcoming order starting at the current track (real queue
+    /// + local adds via vm.upNextItems). Playlist mode: the playing
+    /// playlist/album's own track list, unrotated (v0.3.8 — no longer mirrors
+    /// the queue).
     private var displayItems: [Track] {
-        mode == 0 ? vm.upNextItems : vm.upNextSource
+        mode == 0 ? vm.upNextItems : vm.contextItems
     }
 
     var body: some View {
