@@ -292,6 +292,7 @@ struct SleeveDetailOverlay: View {
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
          onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
         self.playlist = playlist
+        self.sourceFrame = sourceFrame
         self.targetSide = targetSide
         self.onPlay = onPlay
         self.onFinished = onFinished
