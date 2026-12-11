@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vinyl Player — mockup v21 (angled record-sleeve shelf + tilt)</title>
+<style>
+  :root{ --accent:#e07b39; --ink:#f2f2f5; --dim:#9b9ba6; --line:rgba(255,255,255,.12); --tilt:0deg; }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;}
+  body{background:transparent;color:var(--ink);padding:14px 0 26px;}
+  h1{font-size:15px;font-weight:700;}
+  .sub{font-size:12px;color:var(--dim);margin:2px 0 10px;max-width:780px;line-height:1.5;}
+  .bar{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:12px;color:var(--dim);}
+  .bar input{accent-color:var(--accent);width:180px;}
+  .stage{display:flex;}
+  .dev{position:relative;width:466px;height:678px;border-radius:38px;border:3px solid #3a3a44;background:#000;overflow:hidden;
+       transform:scale(.68);transform-origin:top left;margin-bottom:-217px;}
+  .app{position:absolute;inset:0;display:flex;flex-direction:column;
+       background:radial-gradient(120% 90% at 50% -10%, hsl(210 50% 44%) 0%, hsl(210 45% 30%) 45%, hsl(236 40% 22%) 100%);}
+  .rail{position:absolute;top:0;right:0;bottom:0;width:56px;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 6px 0 0;}
+  .rail .ic{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.10);display:grid;place-items:center;font-size:14px;}
+  .rail .ic.on{background:var(--accent);color:#141418;}
+  .hdr{display:flex;align-items:baseline;justify-content:space-between;padding:44px 20px 4px 20px;}
+  .hdr h2{font-size:26px;font-weight:800;letter-spacing:.3px;}
+  .hdr span{font-size:11px;color:rgba(255,255,255,.65);}
+  .hint{font-size:11px;color:rgba(255,255,255,.55);padding:0 20px 6px;}
+  /* ---- angled record-sleeve shelf (reference: MD Vinyl coverflow) ---- */
+  .shelf{display:flex;gap:34px;overflow-x:auto;padding:44px 46px 56px;scrollbar-width:none;
+         perspective:1100px;perspective-origin:50% 45%;}
+  .shelf::-webkit-scrollbar{display:none;}
+  .sleeve3d{flex:none;width:16px;height:236px;position:relative;cursor:pointer;transform-style:preserve-3d;
+    transform:rotateY(calc(-38deg + var(--tilt)));transition:transform .3s ease;}
+  .sleeve3d:hover{transform:rotateY(calc(-38deg + var(--tilt))) translateZ(26px);}
+  .sleeve3d .spine{position:absolute;inset:0;border-radius:2px;overflow:hidden;
+    box-shadow:inset 2px 0 3px rgba(255,255,255,.22), inset -3px 0 6px rgba(0,0,0,.4), 4px 8px 18px rgba(0,0,0,.55);
+    display:flex;align-items:center;justify-content:center;}
+  .sleeve3d .spine .vt{writing-mode:vertical-rl;text-orientation:mixed;font-size:10.5px;font-weight:700;
+    color:rgba(255,255,255,.95);text-shadow:0 1px 3px rgba(0,0,0,.8);white-space:nowrap;}
+  .sleeve3d .cover{position:absolute;top:0;left:16px;width:236px;height:236px;transform-origin:left center;
+    transform:rotateY(90deg);border-radius:2px;overflow:hidden;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.07), 10px 16px 30px rgba(0,0,0,.5);}
+  .sleeve3d .cover img{width:100%;height:100%;object-fit:cover;}
+  .sleeve3d .cover::after{content:"";position:absolute;inset:0;
+    background:linear-gradient(100deg,rgba(255,255,255,.16) 0 22%,transparent 46%);}
+  /* ---- detail overlay ---- */
+  .fly{position:absolute;z-index:30;pointer-events:none;transform-origin:center;}
+  .fly .fdisc{position:absolute;border-radius:50%;opacity:0;
+    background:radial-gradient(circle at 50% 50%, #17171c 0 30%, #101014 31% 100%);
+    box-shadow:0 18px 50px rgba(0,0,0,.6);}
+  .fly .fdisc::before{content:"";position:absolute;inset:6%;border-radius:50%;
+    background:repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.05) 0 1px, transparent 1px 7px);}
+  .fly .fdisc .flab{position:absolute;inset:26.5%;border-radius:50%;overflow:hidden;}
+  .fly .fdisc .flab img{width:100%;height:100%;object-fit:cover;}
+  .fly .fdisc .flab .hole{position:absolute;left:50%;top:50%;width:9%;height:9%;transform:translate(-50%,-50%);border-radius:50%;background:#0a0a0d;}
+  .fly .fsleeve{position:absolute;inset:0;border-radius:4px;overflow:hidden;
+    box-shadow:0 22px 60px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.08);}
+  .fly .fsleeve img{width:100%;height:100%;object-fit:cover;}
+  .fly .fsleeve::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,rgba(255,255,255,.14) 0 18%,transparent 40%);}
+  .spin{animation:spin 4.5s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .opts{position:absolute;z-index:31;left:0;right:0;display:flex;justify-content:center;gap:16px;opacity:0;transition:opacity .3s;}
+  .opts.show{opacity:1;}
+  .opts button{border:0;border-radius:24px;padding:12px 30px;font-size:15px;font-weight:700;cursor:pointer;}
+  .opts .play{background:var(--accent);color:#141418;}
+  .opts .back{background:rgba(255,255,255,.14);color:var(--ink);}
+  .nowbar{position:absolute;z-index:32;left:20px;right:76px;bottom:18px;background:rgba(0,0,0,.55);border:1px solid var(--line);
+    border-radius:14px;padding:10px 14px;font-size:12px;display:none;align-items:center;gap:8px;}
+  .nowbar.show{display:flex;}
+  .nowbar b{color:var(--accent);}
+  .note{font-size:11px;color:var(--dim);margin-top:14px;max-width:780px;line-height:1.6;}
+  .note b{color:var(--ink);}
+</style>
+</head>
+<body>
+  <h1>Vinyl Player — v21 · record sleeves on the shelf, angled like the reference</h1>
+  <div class="sub">Thin record-cover thickness spine with the name vertical, the cover receding at an angle — big, filling the screen. <b>Move the mouse across the phone (or drag the slider)</b> to simulate the gyro tilt: the sleeves rotate to show more cover or more spine. Tap a sleeve → it swings flat to center and the record slides out → Play / Back.</div>
+  <div class="bar">📱 phone tilt <input type="range" id="tilt" min="-14" max="14" value="0" oninput="setTilt(this.value)"> <span id="tiltv">0°</span> <span style="opacity:.6">(in-app: CoreMotion roll, ±14°)</span></div>
+
+  <div class="stage">
+    <div class="dev" id="dev">
+      <div class="app">
+        <div class="hdr"><h2>Playlists</h2><span id="count"></span></div>
+        <div class="hint">← scroll · tilt the phone · tap a sleeve to open →</div>
+        <div class="shelf" id="shelf"></div>
+        <div style="flex:1"></div>
+        <div style="padding:0 20px 26px;display:flex;align-items:center;gap:12px;opacity:.85;">
+          <div style="width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#7fb4ff,#3a5f9e);"></div>
+          <div style="flex:1"><div style="font-size:13px;font-weight:700">Sugar Trap</div><div style="font-size:11px;color:rgba(255,255,255,.6)">LZAN</div></div>
+          <div style="font-size:20px">⏭</div>
+        </div>
+        <div class="rail"><div class="ic">♫</div><div class="ic">☰</div><div class="ic">⌕</div><div class="ic on">▤</div><div class="ic">⚙</div></div>
+        <div class="opts" id="opts">
+          <button class="back" onclick="closeDetail()">Back</button>
+          <button class="play" onclick="playDetail()">▶ Play</button>
+        </div>
+        <div class="nowbar" id="nowbar">▶ Now playing <b id="nowname"></b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Port notes (SwiftUI):</b> each sleeve = ZStack{ spine (16pt wide, vertical Text) ; cover (236pt, rotation3DEffect 90°, anchor .leading) } wrapped in rotation3DEffect(-38° + tilt, y-axis) inside a horizontal ScrollView with perspective (cameraDistance).
+    Tilt = CMMotionManager deviceMotion updates → smoothed roll mapped to ±14° added to the sleeve angle (same value drives all sleeves; that's what makes the reference feel alive).
+    Detail flow unchanged from v20: FLIP to center + rotate flat → disc slide-out → Play/Back, all reversible.
+  </div>
+
+<script>
+const pls=[
+ {name:"Lib 2026", c1:"#7fb4ff", c2:"#274b8f"},
+ {name:"Lib3", c1:"#9f7bff", c2:"#432a7a"},
+ {name:"Eurobeat", c1:"#ff6b6b", c2:"#8f1f3d"},
+ {name:"Chill", c1:"#5fd0c6", c2:"#1c5f59"},
+ {name:"Jap Vibes 2", c1:"#ff9d6b", c2:"#8f4a1f"},
+];
+function art(p){return "data:image/svg+xml,"+encodeURIComponent(
+ `<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${p.c1}'/><stop offset='1' stop-color='${p.c2}'/></linearGradient></defs><rect width='200' height='200' fill='url(#g)'/><circle cx='100' cy='88' r='34' fill='rgba(255,255,255,.25)'/><rect y='130' width='200' height='70' fill='rgba(0,0,0,.3)'/></svg>`);}
+const dev=document.getElementById('dev'), shelf=document.getElementById('shelf'),
+      opts=document.getElementById('opts'), nowbar=document.getElementById('nowbar');
+document.getElementById('count').textContent = pls.length + " playlists";
+pls.forEach((p,i)=>{
+  const s=document.createElement('div');s.className='sleeve3d';
+  s.innerHTML=`<div class="spine" style="background:linear-gradient(90deg,${p.c2},${p.c1} 55%,${p.c2})"><div class="vt">${p.name}</div></div>
+               <div class="cover"><img src="${art(p)}"></div>`;
+  s.onclick=()=>openDetail(s,p,i);
+  shelf.appendChild(s);
+});
+function setTilt(v){document.documentElement.style.setProperty('--tilt',v+'deg');
+  document.getElementById('tiltv').textContent=v+'°';
+  document.getElementById('tilt').value=v;}
+// mouse across the device simulates gyro roll
+dev.addEventListener('mousemove',e=>{const r=dev.getBoundingClientRect();
+  const t=Math.round(((e.clientX-r.left)/r.width*2-1)*14);setTilt(t);});
+let fly=null, flyDisc=null, openIdx=0;
+const DEVW=466, DEVH=678;
+function rectIn(el){const r=el.getBoundingClientRect(),d=dev.getBoundingClientRect(),s=d.width/DEVW;
+  return {x:(r.left-d.left)/s, y:(r.top-d.top)/s, w:r.width/s, h:r.height/s};}
+function openDetail(sl,p,i){
+  if(fly) return;
+  openIdx=i;
+  const r=rectIn(sl), SW=300, sx=(DEVW-56)/2-SW/2, sy=130, DW=280;
+  fly=document.createElement('div');fly.className='fly';
+  fly.style.cssText=`left:${r.x}px;top:${r.y}px;width:${Math.max(r.w,150)}px;height:${r.h}px;transform:rotateY(-38deg);`+
+    `transition:left .55s cubic-bezier(.22,.9,.3,1),top .55s cubic-bezier(.22,.9,.3,1),width .55s cubic-bezier(.22,.9,.3,1),height .55s cubic-bezier(.22,.9,.3,1),transform .55s cubic-bezier(.22,.9,.3,1);`;
+  fly.innerHTML=`<div class="fdisc" style="width:${DW}px;height:${DW}px;left:${SW/2-DW/2}px;top:${(SW-DW)/2}px;`+
+    `transition:left .45s cubic-bezier(.3,.8,.35,1) .55s,opacity .3s ease .55s;"><div class="flab"><img src="${art(p)}"><div class="hole"></div></div></div>`+
+    `<div class="fsleeve"><img src="${art(p)}"></div>`;
+  dev.appendChild(fly);
+  flyDisc=fly.querySelector('.fdisc');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    fly.style.left=sx+'px';fly.style.top=sy+'px';fly.style.width=SW+'px';fly.style.height=SW+'px';
+    fly.style.transform='rotateY(0deg)';
+    flyDisc.style.opacity='1';
+    flyDisc.style.left=(SW-DW*0.38)+'px';
+  }));
+  fly.dataset.sx=sx;fly.dataset.sy=sy;fly.dataset.sw=SW;
+  setTimeout(()=>{opts.classList.add('show');opts.style.top=(sy+SW+24)+'px';},1100);
+  fly.dataset.name=p.name;
+}
+function closeDetail(){
+  if(!fly) return;
+  opts.classList.remove('show');
+  flyDisc.style.transitionDelay='0s';
+  flyDisc.style.opacity='0';
+  flyDisc.style.left=(parseFloat(fly.dataset.sw)/2-140)+'px';
+  const sl=shelf.children[openIdx], r=rectIn(sl);
+  setTimeout(()=>{
+    flyDisc.classList.remove('spin');
+    fly.style.left=r.x+'px';fly.style.top=r.y+'px';fly.style.width=Math.max(r.w,150)+'px';fly.style.height=r.h+'px';
+    fly.style.transform='rotateY(-38deg)';
+    setTimeout(()=>{fly.remove();fly=null;},600);
+  },400);
+}
+function playDetail(){
+  flyDisc.classList.add('spin');
+  document.getElementById('nowname').textContent=fly.dataset.name;
+  nowbar.classList.add('show');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,425 @@
+import SwiftUI
+import CoreMotion
+import CoreImage
+import CoreImage.CIFilterBuiltins
+
+// MARK: - v0.5 record-sleeve shelf (mockup-v21)
+//
+// Each playlist is a record sleeve standing on a horizontal shelf:
+// a 16pt spine (vertical name, gradient from the artwork colours or a
+// stable hue hashed from the playlist id) + a square cover face rotated
+// 90° about its leading edge so it recedes, the whole sleeve rotated
+// -38° about the Y axis. CoreMotion roll (±14°, low-pass smoothed) is
+// added to the base angle of every sleeve so the shelf "leans" with the
+// phone, exactly like the mockup's --tilt slider.
+
+// MARK: - Gyro tilt
+
+/// Shared device-roll tilt for all sleeves. Low-pass filtered
+/// (x = 0.15·new + 0.85·old) and clamped to ±14°. No Info.plist
+/// permission is required for device motion (that's motion & fitness).
+final class GyroTiltModel: ObservableObject {
+    @Published private(set) var tilt: Double = 0
+
+    private let manager = CMMotionManager()
+    private var smoothed = 0.0
+
+    func start() {
+        guard manager.isDeviceMotionAvailable, !manager.isDeviceMotionActive else {
+            self.tilt = 0
+            return
+        }
+        self.manager.deviceMotionUpdateInterval = 1.0 / 30.0
+        self.manager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+            guard let self = self, let motion = motion else { return }
+            let deg = motion.attitude.roll * 180.0 / .pi
+            let clamped = min(max(deg, -14), 14)
+            self.smoothed = 0.15 * clamped + 0.85 * self.smoothed
+            // Avoid invalidating the whole shelf for sub-perceptible jitter.
+            if abs(self.smoothed - self.tilt) > 0.05 { self.tilt = self.smoothed }
+        }
+    }
+
+    func stop() {
+        manager.stopDeviceMotionUpdates()
+        tilt = 0
+    }
+}
+
+// MARK: - Sleeve palettes
+
+/// Two-stop palette (light core / dark edges) for spine + cover fallback.
+struct SleevePalette: Equatable {
+    let light: Color
+    let dark: Color
+}
+
+/// Resolves a palette per playlist: sampled average of the artwork when it
+/// has been fetched, otherwise a stable hue deterministically hashed from
+/// the playlist id (NOT hashValue — that is seeded per launch).
+@MainActor
+final class SleevePaletteStore: ObservableObject {
+    static let shared = SleevePaletteStore()
+
+    private var cache: [String: SleevePalette] = [:]
+    private var requested = Set<String>()
+
+    private init() {}
+
+    func palette(for playlist: Playlist) -> SleevePalette {
+        cache[playlist.id] ?? Self.fallback(for: playlist.id)
+    }
+
+    /// Kick off one artwork sample per playlist (spine colours update when done).
+    func sampleIfNeeded(for playlist: Playlist) {
+        guard let url = playlist.bestImage,
+              cache[playlist.id] == nil,
+              !requested.contains(playlist.id) else { return }
+        requested.insert(playlist.id)
+        Task { [weak self] in
+            let sampled = await Self.sample(from: url)
+            guard let self = self, let sampled = sampled else { return }
+            self.cache[playlist.id] = sampled
+            self.objectWillChange.send()
+        }
+    }
+
+    /// Deterministic FNV-1a over the id bytes → stable hue across launches.
+    static func fallback(for id: String) -> SleevePalette {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in id.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        let hue = Double(h % 360) / 360.0
+        return SleevePalette(
+            light: Color(hue: hue, saturation: 0.55, brightness: 0.62),
+            dark: Color(hue: hue, saturation: 0.68, brightness: 0.28))
+    }
+
+    /// Download + CIAreaAverage off the main actor (same pattern as TintStore),
+    /// then brighten/darken the average for the two gradient stops.
+    nonisolated static func sample(from urlString: String) async -> SleevePalette? {
+        guard let url = URL(string: urlString),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let ci = CIImage(data: data), !ci.extent.isEmpty else { return nil }
+        let filter = CIFilter.areaAverage()
+        filter.inputImage = ci
+        filter.extent = ci.extent
+        guard let output = filter.outputImage else { return nil }
+        var bitmap = [UInt8](repeating: 0, count: 4)
+        CIContext(options: nil).render(output,
+                                       toBitmap: &bitmap,
+                                       rowBytes: 4,
+                                       bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                       format: .RGBA8,
+                                       colorSpace: CGColorSpaceCreateDeviceRGB())
+        let r = Double(bitmap[0]) / 255.0
+        let g = Double(bitmap[1]) / 255.0
+        let b = Double(bitmap[2]) / 255.0
+        let clamp: (Double) -> Double = { min(max($0, 0.06), 1.0) }
+        return SleevePalette(
+            light: Color(.sRGB, red: clamp(r * 1.35), green: clamp(g * 1.35), blue: clamp(b * 1.35), opacity: 1),
+            dark: Color(.sRGB, red: clamp(r * 0.45), green: clamp(g * 0.45), blue: clamp(b * 0.45), opacity: 1))
+    }
+}
+
+// MARK: - Sleeve frame reporting
+
+let kShelfSpace = "shelf"
+
+struct SleeveFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+// MARK: - Cover face (shared by shelf sleeve and flying overlay)
+
+struct SleeveCoverFace: View {
+    let playlist: Playlist
+    let side: CGFloat
+    var titleSize: CGFloat = 12
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if let art = playlist.bestImage {
+                ArtworkView(url: art)
+            } else {
+                let p = SleevePaletteStore.shared.palette(for: playlist)
+                LinearGradient(colors: [p.dark, p.light],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.55)],
+                           startPoint: .center, endPoint: .bottom)
+            Text(playlist.name)
+                .font(.system(size: titleSize, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .padding(8)
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .overlay(RoundedRectangle(cornerRadius: 3)
+            .stroke(Color.white.opacity(0.07), lineWidth: 1))
+    }
+}
+
+// MARK: - Record sleeve
+
+/// Hit area covering the spine PLUS the projected cover face (which lives
+/// outside the 16pt layout frame). Later shelf siblings draw on top, so
+/// overlapping the next slot is harmless.
+struct SleeveHitShape: Shape {
+    let spineW: CGFloat
+    let height: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.addRect(CGRect(x: rect.minX, y: rect.minY,
+                         width: spineW + height * 0.72, height: rect.height))
+        return p
+    }
+}
+
+struct RecordSleeve: View {
+    let playlist: Playlist
+    let height: CGFloat
+    let tilt: Double
+    let onTap: () -> Void
+    let onOpenDetail: () -> Void
+    let onPlayNow: () -> Void
+
+    @ObservedObject private var palettes = SleevePaletteStore.shared
+
+    private let spineW: CGFloat = 16
+
+    var body: some View {
+        Button(action: onTap) {
+            // v0.5 review: SwiftUI FLATTENS nested rotation3DEffect (no
+            // preserve-3d) — a 90°-rotated child inside a rotated parent
+            // collapses to zero width. Each face therefore gets ONE rotation
+            // with additive angles (cover = 90 + (-38+tilt) = 52+tilt),
+            // which is geometrically identical to the mockup's CSS.
+            ZStack(alignment: .leading) {
+                spine
+                    .rotation3DEffect(.degrees(-38 + tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
+                // Cover hinge sits on the spine's right edge; frame(width: 0)
+                // keeps the rotated face out of the layout footprint.
+                SleeveCoverFace(playlist: playlist, side: height)
+                    .rotation3DEffect(.degrees(52 + tilt), axis: (x: 0, y: 1, z: 0),
+                                      anchor: .leading, perspective: 0.28)
+                    .frame(width: 0, height: height, alignment: .leading)
+                    .offset(x: spineW)
+            }
+            .frame(width: spineW, height: height)
+            // Review: the visible projected cover (spine + ~0.62·height) must
+            // be tappable, not just the 16pt spine.
+            .contentShape(SleeveHitShape(spineW: spineW, height: height))
+        }
+        .buttonStyle(SleevePressStyle())
+        .contextMenu {
+            Button("Open Track List", action: onOpenDetail)
+            Button("Play Now", action: onPlayNow)
+        }
+        .background(frameReporter)
+        .onAppear { palettes.sampleIfNeeded(for: playlist) }
+    }
+
+    private var spine: some View {
+        let p = palettes.palette(for: playlist)
+        return ZStack {
+            LinearGradient(colors: [p.dark, p.light, p.dark],
+                           startPoint: .leading, endPoint: .trailing)
+            Text(playlist.name)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.95))
+                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .rotationEffect(.degrees(90))
+                .frame(height: height - 16)
+        }
+        .frame(width: spineW, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .overlay(RoundedRectangle(cornerRadius: 2)
+            .stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.55), radius: 10, x: 6, y: 8)
+    }
+
+    /// Reports the sleeve's layout frame in the shelf coordinate space so
+    /// the detail overlay knows where the flying sleeve should start.
+    private var frameReporter: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: SleeveFrameKey.self,
+                                   value: [playlist.id: proxy.frame(in: .named(kShelfSpace))])
+        }
+    }
+}
+
+/// Press = "translateZ toward viewer": scale up slightly (mockup :hover translateZ).
+private struct SleevePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 1.06 : 1.0)
+            .animation(.easeOut(duration: 0.18), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Detail overlay (fly to center → record slides out → Play/Back)
+
+struct SleeveDetailOverlay: View {
+    let playlist: Playlist
+    let sourceFrame: CGRect
+    let targetSide: CGFloat
+    let onPlay: () -> Void
+    let onFinished: () -> Void
+
+    private enum Phase { case flying, discOut, ready, closing }
+
+    private let flyDuration = 0.55
+    private let discDuration = 0.45
+
+    @State private var phase: Phase = .flying
+    @State private var dimmed = false
+    @State private var flyRect: CGRect
+    @State private var flyAngle: Double
+    /// Tilt captured at open — close() must return to -38+tilt, not -38
+    /// (review m5: tiny snap when the phone is tilted).
+    private let tiltAtOpen: Double
+    @State private var discVisible = false
+    @State private var discOffset: CGFloat = 0
+    @State private var showButtons = false
+    @State private var spinAngle: Double = 0
+
+    init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
+         onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
+        self.playlist = playlist
+        self.targetSide = targetSide
+        self.onPlay = onPlay
+        self.onFinished = onFinished
+        // Start from the tapped sleeve's projected footprint (mockup uses
+        // max(r.w, 150) because the angled sleeve's bounding box is narrow).
+        let w = max(sourceFrame.width, 150)
+        let f = CGRect(x: sourceFrame.midX - w / 2, y: sourceFrame.minY, width: w, height: sourceFrame.height)
+        _flyRect = State(initialValue: f)
+        _flyAngle = State(initialValue: -38 + tilt)
+        self.tiltAtOpen = tilt
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let target = targetRect(in: geo.size)
+            let discSide = targetSide * 280 / 300   // mockup: DW = 280 for SW = 300
+
+            ZStack {
+                Color.black.opacity(dimmed ? 0.78 : 0.0)
+                    .ignoresSafeArea()
+                    .onTapGesture {}   // swallow taps while animating
+
+                // Record disc rides BEHIND the sleeve face and slides right
+                // until ~62% of it exits (mockup .fdisc).
+                VinylRecord(diameter: discSide, angle: spinAngle, artworkURL: playlist.bestImage)
+                    .frame(width: discSide, height: discSide)
+                    .position(x: flyRect.midX + discOffset, y: flyRect.midY)
+                    .opacity(discVisible ? 1 : 0)
+                    .allowsHitTesting(false)
+
+                SleeveCoverFace(playlist: playlist, side: flyRect.width, titleSize: 15)
+                    .frame(width: flyRect.width, height: flyRect.height)
+                    .shadow(color: .black.opacity(0.65), radius: 24, y: 16)
+                    .rotation3DEffect(.degrees(flyAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
+                    .position(x: flyRect.midX, y: flyRect.midY)
+
+                // Play / Back sit just below the sleeve (mockup: sy + SW + 24).
+                HStack(spacing: 16) {
+                    Button(action: close) {
+                        Text("Back")
+                            .font(.system(size: 15, weight: .bold))
+                            .padding(.vertical, 12).padding(.horizontal, 30)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
+                    }
+                    Button(action: play) {
+                        Label("Play", systemImage: "play.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .padding(.vertical, 12).padding(.horizontal, 30)
+                            .background(Capsule().fill(Color.orange))
+                            .foregroundStyle(Color(white: 0.08))
+                    }
+                }
+                .buttonStyle(.plain)
+                .opacity(showButtons ? 1 : 0)
+                .position(x: geo.size.width / 2,
+                          y: min(target.maxY + 34, geo.size.height - 40))
+            }
+            .contentShape(Rectangle())
+            .onAppear { start(target: target, discSide: discSide) }
+        }
+    }
+
+    private func targetRect(in size: CGSize) -> CGRect {
+        CGRect(x: (size.width - targetSide) / 2,
+               y: max(70, (size.height - targetSide) / 2 - 40),
+               width: targetSide, height: targetSide)
+    }
+
+    private func start(target: CGRect, discSide: CGFloat) {
+        // Phase 1: fly to center, rotate flat.
+        withAnimation(.easeOut(duration: flyDuration)) {
+            dimmed = true
+            flyRect = target
+            flyAngle = 0
+        }
+        // Phase 2: disc fades in and slides right (mockup delays .55s).
+        DispatchQueue.main.asyncAfter(deadline: .now() + flyDuration) {
+            guard self.phase == .flying else { return }
+            self.phase = .discOut
+            withAnimation(.easeOut(duration: 0.3)) { self.discVisible = true }
+            // Final left = SW - 0.38·DW → offset from centered = SW/2 + 0.12·DW.
+            let finalOffset = self.targetSide / 2 + 0.12 * discSide
+            withAnimation(.easeInOut(duration: self.discDuration)) { self.discOffset = finalOffset }
+            // Buttons fade in after the disc settles (mockup ~1.1s).
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.discDuration) {
+                guard self.phase == .discOut else { return }
+                self.phase = .ready
+                withAnimation(.easeIn(duration: 0.3)) { self.showButtons = true }
+            }
+        }
+    }
+
+    private func play() {
+        guard phase == .ready else { return }
+        phase = .closing
+        withAnimation(.linear(duration: 1.1)) { spinAngle += 330 }
+        onPlay()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.dismissNow() }
+    }
+
+    private func close() {
+        guard phase == .ready else { return }   // taps mid-animation ignored
+        phase = .closing
+        withAnimation(.easeOut(duration: 0.25)) {
+            showButtons = false
+            discVisible = false
+            discOffset = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            withAnimation(.easeIn(duration: self.flyDuration)) {
+                self.dimmed = false
+                self.flyAngle = -38 + self.tiltAtOpen
+                self.flyRect = self.sourceFrameUnion()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + self.flyDuration + 0.05) {
+                self.onFinished()
+            }
+        }
+    }
+
+    private func dismissNow() {
+        withAnimation(.easeOut(duration: 0.25)) { self.dimmed = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.onFinished() }
+    }
+
+    private func sourceFrameUnion() -> CGRect {
+        let w = max(sourceFrame.width, 150)
+        return CGRect(x: sourceFrame.midX - w / 2, y: sourceFrame.minY,
+                      width: w, height: sourceFrame.height)
+    }
+}

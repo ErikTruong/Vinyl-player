@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vinyl Player — mockup v19 (playlist vinyl shelf + slide-out detail)</title>
+<style>
+  :root{ --accent:#e07b39; --ink:#f2f2f5; --dim:#9b9ba6; --line:rgba(255,255,255,.12); }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;}
+  body{background:transparent;color:var(--ink);padding:14px 0 26px;}
+  h1{font-size:15px;font-weight:700;}
+  .sub{font-size:12px;color:var(--dim);margin:2px 0 14px;max-width:760px;line-height:1.5;}
+  .stage{display:flex;}
+  .dev{position:relative;width:466px;height:678px;border-radius:38px;border:3px solid #3a3a44;background:#000;overflow:hidden;
+       transform:scale(.68);transform-origin:top left;margin-bottom:-217px;}
+  .app{position:absolute;inset:0;display:flex;flex-direction:column;
+       background:radial-gradient(120% 90% at 50% -10%, hsl(210 50% 44%) 0%, hsl(210 45% 30%) 45%, hsl(236 40% 22%) 100%);}
+  .rail{position:absolute;top:0;right:0;bottom:0;width:56px;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 6px 0 0;}
+  .rail .ic{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.10);display:grid;place-items:center;font-size:14px;}
+  .rail .ic.on{background:var(--accent);color:#141418;}
+  .hdr{display:flex;align-items:baseline;justify-content:space-between;padding:44px 20px 6px 20px;}
+  .hdr h2{font-size:26px;font-weight:800;letter-spacing:.3px;}
+  .hdr span{font-size:11px;color:rgba(255,255,255,.65);}
+  .hint{font-size:11px;color:rgba(255,255,255,.55);padding:0 20px 10px;}
+  /* ---- horizontal vinyl shelf ---- */
+  .shelf{display:flex;gap:26px;overflow-x:auto;padding:26px 30px 30px;scrollbar-width:none;}
+  .shelf::-webkit-scrollbar{display:none;}
+  .plcard{flex:none;width:158px;height:170px;position:relative;cursor:pointer;}
+  .plcard .disc{position:absolute;top:9px;left:16px;width:152px;height:152px;border-radius:50%;
+    background:radial-gradient(circle at 50% 50%, #17171c 0 30%, #101014 31% 100%);
+    box-shadow:0 8px 18px rgba(0,0,0,.5);transition:transform .35s ease;}
+  .plcard .disc::before{content:"";position:absolute;inset:8%;border-radius:50%;
+    background:repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.05) 0 1px, transparent 1px 6px);}
+  .plcard .disc .dlab{position:absolute;inset:33%;border-radius:50%;overflow:hidden;}
+  .plcard .disc .dlab img{width:100%;height:100%;object-fit:cover;}
+  .plcard:hover .disc{transform:translateX(10px);}
+  .plcard .sleeve{position:absolute;top:0;left:0;width:158px;height:158px;border-radius:6px;overflow:hidden;
+    box-shadow:0 10px 22px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.08);}
+  .plcard .sleeve img{width:100%;height:100%;object-fit:cover;}
+  .plcard .sleeve::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,rgba(255,255,255,.14) 0 18%,transparent 40%);}
+  .plcard .pname{position:absolute;bottom:0;left:0;right:0;text-align:center;font-size:11px;font-weight:700;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 4px #000;}
+  /* ---- detail overlay (FLIP target) ---- */
+  .fly{position:absolute;z-index:30;pointer-events:none;}
+  .fly .fdisc{position:absolute;border-radius:50%;
+    background:radial-gradient(circle at 50% 50%, #17171c 0 30%, #101014 31% 100%);
+    box-shadow:0 18px 50px rgba(0,0,0,.6);}
+  .fly .fdisc::before{content:"";position:absolute;inset:6%;border-radius:50%;
+    background:repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.05) 0 1px, transparent 1px 7px);}
+  .fly .fdisc .flab{position:absolute;inset:26.5%;border-radius:50%;overflow:hidden;}
+  .fly .fdisc .flab img{width:100%;height:100%;object-fit:cover;}
+  .fly .fdisc .flab .hole{position:absolute;left:50%;top:50%;width:9%;height:9%;transform:translate(-50%,-50%);border-radius:50%;background:#0a0a0d;}
+  .fly .fsleeve{position:absolute;inset:0;border-radius:6px;overflow:hidden;
+    box-shadow:0 22px 60px rgba(0,0,0,.65), inset 0 0 0 1px rgba(255,255,255,.08);}
+  .fly .fsleeve img{width:100%;height:100%;object-fit:cover;}
+  .fly .fsleeve::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,rgba(255,255,255,.14) 0 18%,transparent 40%);}
+  .spin{animation:spin 4.5s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+  .opts{position:absolute;z-index:31;left:0;right:0;display:flex;justify-content:center;gap:16px;opacity:0;transition:opacity .3s;}
+  .opts.show{opacity:1;}
+  .opts button{border:0;border-radius:24px;padding:12px 30px;font-size:15px;font-weight:700;cursor:pointer;}
+  .opts .play{background:var(--accent);color:#141418;}
+  .opts .back{background:rgba(255,255,255,.14);color:var(--ink);}
+  .nowbar{position:absolute;z-index:32;left:20px;right:76px;bottom:18px;background:rgba(0,0,0,.55);border:1px solid var(--line);
+    border-radius:14px;padding:10px 14px;font-size:12px;display:none;align-items:center;gap:8px;}
+  .nowbar.show{display:flex;}
+  .nowbar b{color:var(--accent);}
+  .note{font-size:11px;color:var(--dim);margin-top:14px;max-width:760px;line-height:1.6;}
+  .note b{color:var(--ink);}
+</style>
+</head>
+<body>
+  <h1>Vinyl Player — v19 · playlist vinyl shelf (folded portrait shown)</h1>
+  <div class="sub">Scroll the shelf horizontally. <b>Tap a playlist</b> → its sleeve flies to center and the record slides out with the cover as its label → <b>Play</b> starts it (record spins) or <b>Back</b> slides the record home and the sleeve returns to its shelf spot. Same gesture works in unfolded.</div>
+
+  <div class="stage">
+    <div class="dev" id="dev">
+      <div class="app">
+        <div class="hdr"><h2>Playlists</h2><span id="count"></span></div>
+        <div class="hint">← scroll · tap a record to open →</div>
+        <div class="shelf" id="shelf"></div>
+        <div style="flex:1"></div>
+        <div style="padding:0 20px 26px;display:flex;align-items:center;gap:12px;opacity:.85;">
+          <div style="width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#7fb4ff,#3a5f9e);"></div>
+          <div style="flex:1"><div style="font-size:13px;font-weight:700">Sugar Trap</div><div style="font-size:11px;color:rgba(255,255,255,.6)">LZAN</div></div>
+          <div style="font-size:20px">⏭</div>
+        </div>
+        <div class="rail"><div class="ic">♫</div><div class="ic">☰</div><div class="ic">⌕</div><div class="ic on">▤</div><div class="ic">⚙</div></div>
+        <div class="opts" id="opts">
+          <button class="back" onclick="closeDetail()">Back</button>
+          <button class="play" onclick="playDetail()">▶ Play</button>
+        </div>
+        <div class="nowbar" id="nowbar">▶ Now playing <b id="nowname"></b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>Port notes (SwiftUI):</b> shelf = horizontal ScrollView of ZStack(disc behind, sleeve front) — the disc peeks right like a record in a jacket, nudges out on hover/press.
+    Detail = one overlay view animated with two phases: (1) FLIP frame from card rect → centered 300pt sleeve, (2) disc offset x: 0 → +0.62·discW with the cover as label; options fade in after phase 2. Back reverses both phases; Play hands the playlist URI to the existing play(contextURI:) path and the disc keeps spinning. Works identically unfolded (bigger center sleeve).
+  </div>
+
+<script>
+const pls=[
+ {name:"Lib 2026", c1:"#7fb4ff", c2:"#274b8f"},
+ {name:"Lib3", c1:"#9f7bff", c2:"#432a7a"},
+ {name:"Eurobeat", c1:"#ff6b6b", c2:"#8f1f3d"},
+ {name:"Chill", c1:"#5fd0c6", c2:"#1c5f59"},
+ {name:"Jap Vibes 2", c1:"#ff9d6b", c2:"#8f4a1f"},
+];
+function art(p){return "data:image/svg+xml,"+encodeURIComponent(
+ `<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${p.c1}'/><stop offset='1' stop-color='${p.c2}'/></linearGradient></defs><rect width='200' height='200' fill='url(#g)'/><circle cx='100' cy='88' r='34' fill='rgba(255,255,255,.25)'/><rect y='130' width='200' height='70' fill='rgba(0,0,0,.3)'/></svg>`);}
+const dev=document.getElementById('dev'), shelf=document.getElementById('shelf'),
+      opts=document.getElementById('opts'), nowbar=document.getElementById('nowbar');
+document.getElementById('count').textContent = pls.length + " playlists";
+pls.forEach((p,i)=>{
+  const c=document.createElement('div');c.className='plcard';
+  c.innerHTML=`<div class="disc"><div class="dlab"><img src="${art(p)}"></div></div>
+               <div class="sleeve"><img src="${art(p)}"></div>
+               <div class="pname">${p.name}</div>`;
+  c.onclick=()=>openDetail(c,p);
+  shelf.appendChild(c);
+});
+let fly=null, flySleeve=null, flyDisc=null, openIdx=-1;
+const DEVW=466, DEVH=678;
+function rectIn(card){const r=card.getBoundingClientRect(),d=dev.getBoundingClientRect(),s=d.width/DEVW;
+  return {x:(r.left-d.left)/s, y:(r.top-d.top)/s, w:r.width/s, h:r.height/s};}
+function openDetail(card,p){
+  if(fly) return;
+  const r=rectIn(card), SW=300, sx=(DEVW-56)/2-SW/2, sy=150, DW=280;
+  fly=document.createElement('div');fly.className='fly';
+  fly.style.cssText=`left:${r.x}px;top:${r.y}px;width:${r.w}px;height:158px;transition:left .55s cubic-bezier(.22,.9,.3,1),top .55s cubic-bezier(.22,.9,.3,1),width .55s cubic-bezier(.22,.9,.3,1),height .55s cubic-bezier(.22,.9,.3,1);`;
+  // Disc starts sleeve-sized-small (hidden behind the opaque sleeve) and
+  // grows WITH the sleeve during flight, then slides out in phase 2.
+  fly.innerHTML=`<div class="fdisc" style="width:140px;height:140px;left:9px;top:9px;transition:left .45s cubic-bezier(.3,.8,.35,1) .5s,width .55s cubic-bezier(.22,.9,.3,1),height .55s cubic-bezier(.22,.9,.3,1),top .55s cubic-bezier(.22,.9,.3,1);"><div class="flab"><img src="${art(p)}"><div class="hole"></div></div></div>
+                 <div class="fsleeve"><img src="${art(p)}"></div>`;
+  dev.appendChild(fly);
+  flySleeve=fly; flyDisc=fly.querySelector('.fdisc');
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    fly.style.left=sx+'px';fly.style.top=sy+'px';fly.style.width=SW+'px';fly.style.height=SW+'px';
+    flyDisc.style.width=DW+'px';flyDisc.style.height=DW+'px';
+    flyDisc.style.top='10px';
+    flyDisc.style.left=(SW-DW*0.38)+'px'; // slide out right: 62% of disc exits sleeve
+  }));
+  fly.dataset.sx=sx;fly.dataset.sy=sy;fly.dataset.sw=SW;
+  setTimeout(()=>{opts.classList.add('show');opts.dataset.sy=sy;opts.style.top=(sy+SW+26)+'px';},1050);
+  fly.dataset.name=p.name;
+}
+function closeDetail(){
+  if(!fly) return;
+  opts.classList.remove('show');
+  flyDisc.style.transitionDelay='0s';
+  flyDisc.style.left='9px';flyDisc.style.top='9px';
+  flyDisc.style.width='140px';flyDisc.style.height='140px'; // back behind sleeve
+  setTimeout(()=>{
+    const r=rectIn(shelf.children[openIdx]||shelf.children[0]);
+    fly.style.left=r.x+'px';fly.style.top=r.y+'px';fly.style.width=r.w+'px';fly.style.height='158px';
+    flyDisc.classList.remove('spin');
+    setTimeout(()=>{fly.remove();fly=null;},600);
+  },420);
+}
+function playDetail(){
+  flyDisc.classList.add('spin');
+  document.getElementById('nowname').textContent=fly.dataset.name;
+  nowbar.classList.add('show');
+}
+shelf.addEventListener('click',e=>{const c=e.target.closest('.plcard');if(c)openIdx=[...shelf.children].indexOf(c);},true);
+</script>
+</body>
+</html>

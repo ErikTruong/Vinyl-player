@@ -381,6 +381,18 @@ Ported by coder agent + three fixes from the mandatory reviewer pass:
 - Grayscale cover → lava falls back to signature orange instead of cyan.
 Tint multiplier 0.16→0.32 (owner: background too dark).
 
+## 2026-12-11 — v0.5: playlist sleeve shelf (mockup v21) + gyro tilt
+
+Playlists tab = horizontal shelf of angled record sleeves (16pt spine with
+vertical name + cover receding at 52°), CoreMotion roll ±14° low-passed and
+shared across sleeves, tap → fly-to-center → record slides out → Play/Back.
+Reviewer pass caught: (1) .topBarTrailing is iOS 26+ (use .navigationBarTrailing);
+(2) SwiftUI FLATTENS nested rotation3DEffect — the 90° cover inside a rotated
+parent collapses to zero width; fix = one rotation per face with additive
+angles (spine -38+tilt, cover 52+tilt); (3) hit area was spine-only — added
+SleeveHitShape covering the projected cover. Old detail nav + Play Now live
+in the long-press context menu.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
