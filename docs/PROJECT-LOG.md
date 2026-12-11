@@ -130,6 +130,26 @@ runner, XcodeGen INFOPLIST quirks). Fix-forward from Actions logs.
   tab bar → custom vertical rail (transparent) when horizontal size class is
   regular; controls sit immediately below the record in both layouts.
 
+## 2026-12-10 — iPhone Duo real display specs adopted (owner-provided)
+
+- Owner supplied `iphone-duo-display-and-ui-specs.md` + Apple's
+  "Preparing your app for iPhone Duo" overview. Canonical copy:
+  `~/storage/Reference/iphone-duo-specs.md` and `docs/iphone-duo-specs.md`.
+- Key geometry: outer 466×678 pt @3x (compact), inner 669×951 pt (regular).
+  iOS 27 puts the dock + island + status in an **84 pt vertical trailing rail
+  on BOTH displays**; outer top inset 0 / bottom 34; inner top 82 / bottom 34;
+  split view puts 84 pt control edges on the OUTER edges of each pane.
+  Occlusion zone 84×120 pt upper-right (outer). Hinge = ReservedRegion
+  .division (ArrangementView for flex-mode). Pre-iOS-27 SDK apps pillarbox.
+- **v5 mockup:** frames rebuilt at true logical points (466×678 / 669×951),
+  vertical 84 pt rail in both states, status circle + hole-punch camera,
+  inner top band 82 pt. Record stays upper-center (v4).
+- SwiftUI port implications: `NavigationSplitView` + `.tabViewStyle(.sidebarAdaptable)`
+  instead of custom rails for badge eligibility; our custom transparent rail is
+  a mockup liberty — native build should use system TabView so it docks into
+  the 84 pt rail automatically; all layout math via GeometryReader, never
+  fixed frames; keep scene-scoped @Observable so fold/unfold preserves state.
+
 ## Next steps (owner)
 1. Spotify dashboard → add Bundle ID `com.eriktruong.vinylplayer`.
 2. GitHub device-flow auth (`gh`), create **public** repo, push.
