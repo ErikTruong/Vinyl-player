@@ -166,12 +166,15 @@ struct LavaLampOverlay: View {
             // ColorMatrix alpha row A' = 22A − 11 sharpens the blurred alpha
             // edge at A≈0.5 while PRESERVING the gradient RGB — alphaThreshold
             // would flatten everything to black (invisible under .screen).
+            // Filters are scoped INSIDE each drawLayer: GraphicsContext has
+            // no settable `.filter` property (CI-verified), so per-effect
+            // chains need per-layer contexts.
             var goo = ColorMatrix()
             goo.a4 = 22
             goo.a5 = -11
-            ctx.addFilter(.colorMatrix(goo))
-            ctx.addFilter(.blur(radius: 7))
             ctx.drawLayer { layer in
+                layer.addFilter(.colorMatrix(goo))
+                layer.addFilter(.blur(radius: 7))
                 for st in states {
                     var l = layer
                     l.translateBy(x: st.cx / 100 * D, y: st.cy / 100 * D)
@@ -185,21 +188,21 @@ struct LavaLampOverlay: View {
                         endPoint: CGPoint(x: 0, y: rect.maxY)))    // bottom lighter
                 }
             }
-            // Speculars ride on top of the goo (mockup .blob::after).
-            // NOTE: `filter =` REPLACES the goo chain (addFilter would stack
-            // blur-7 + threshold onto them); speculars must stay soft-edged.
-            for st in states {
-                var l = ctx
-                l.filter = .blur(radius: 3)
-                l.opacity = 0.5
-                l.translateBy(x: st.cx / 100 * D, y: st.cy / 100 * D)
-                l.rotate(by: .degrees(st.rot))
-                let sw = st.w / 100 * D * 0.32
-                let sh = st.h / 100 * D * 0.20
-                let rect = CGRect(x: -st.w / 100 * D * 0.14 - sw / 2,
-                                  y: -st.h / 100 * D * 0.30 - sh / 2,
-                                  width: sw, height: sh)
-                l.fill(Path(ellipseIn: rect), with: .color(.white))
+            // Speculars ride on top of the goo (mockup .blob::after): their
+            // own layer with a soft blur only — no goo chain.
+            ctx.drawLayer { spec in
+                spec.addFilter(.blur(radius: 3))
+                for st in states {
+                    var l = spec
+                    l.translateBy(x: st.cx / 100 * D, y: st.cy / 100 * D)
+                    l.rotate(by: .degrees(st.rot))
+                    let sw = st.w / 100 * D * 0.32
+                    let sh = st.h / 100 * D * 0.20
+                    let rect = CGRect(x: -st.w / 100 * D * 0.14 - sw / 2,
+                                      y: -st.h / 100 * D * 0.30 - sh / 2,
+                                      width: sw, height: sh)
+                    l.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.5)))
+                }
             }
         }
         .frame(width: diameter, height: diameter)
