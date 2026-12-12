@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vinyl Player — Mockup v22 · Crate Fan</title>
+<style>
+  :root { --bg:#0d0d0f; --fg:#f2f2f5; --dim:#8b8b93; --accent:#ff9f0a; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { background:#000; color:var(--fg); font-family:-apple-system,'SF Pro Display','Segoe UI',Roboto,sans-serif;
+         display:flex; min-height:100vh; align-items:center; justify-content:center; gap:26px; padding:14px; flex-wrap:wrap; }
+  .notes { max-width:270px; color:var(--dim); font-size:13px; line-height:1.55; }
+  .notes h1 { color:var(--fg); font-size:17px; margin-bottom:6px; }
+  .notes b { color:var(--fg); font-weight:600; }
+  .notes .ctl { margin:12px 0; }
+  .notes label { display:flex; justify-content:space-between; font-size:12px; margin-bottom:3px; }
+  .notes input[type=range] { width:100%; accent-color:var(--accent); }
+  .notes .hint { font-size:11.5px; margin-top:10px; }
+
+  .phone { width:466px; height:678px; background:radial-gradient(120% 90% at 50% 42%, #131722 0%, #0b0d14 55%, #06070b 100%);
+           border-radius:46px; border:3px solid #26262b; position:relative; overflow:hidden;
+           box-shadow:0 30px 80px rgba(0,0,0,.7); flex:none; transition:width .3s ease; }
+  .phone.inner { width:951px; height:669px; }
+  .phone.inner::after { content:''; position:absolute; left:50%; top:0; bottom:0; width:2px; margin-left:-1px;
+            background:linear-gradient(180deg,transparent,rgba(255,255,255,.08) 12%,rgba(255,255,255,.08) 88%,transparent);
+            z-index:60; pointer-events:none; }
+  .notes .row { margin:12px 0 4px; display:flex; gap:8px; }
+  .notes button { background:#17171a; color:var(--fg); border:1px solid #2c2c31; border-radius:8px;
+                  padding:6px 10px; font-size:12px; cursor:pointer; }
+  .notes button.on { border-color:var(--accent); color:var(--accent); }
+  .title { position:absolute; top:52px; left:0; right:0; text-align:center; font-size:26px; font-weight:700; letter-spacing:.4px; }
+  .sub { position:absolute; top:88px; left:0; right:0; text-align:center; font-size:12px; color:var(--dim); }
+  .phone.inner .title { top:26px; } .phone.inner .sub { top:60px; }
+
+  .shelf { position:absolute; left:0; right:0; top:150px; height:400px; overflow:hidden;
+           perspective:1100px; perspective-origin:50% 50%; cursor:grab; }
+  .phone.inner .shelf { top:104px; height:530px; }
+  .shelf:active { cursor:grabbing; }
+  .row { position:absolute; top:0; left:0; height:100%; transform-style:preserve-3d; }
+
+  .lightpool { position:absolute; left:0; right:0; top:150px; height:400px; pointer-events:none;
+               background:radial-gradient(46% 60% at 50% 55%, rgba(255,222,170,.10), transparent 70%); }
+  .phone.inner .lightpool { top:104px; height:530px; }
+  .floor { position:absolute; left:0; right:0; top:516px; height:26px; pointer-events:none;
+           background:linear-gradient(180deg, rgba(0,0,0,.55), transparent); }
+  .phone.inner .floor { top:606px; }
+  .vignette { position:absolute; inset:0; pointer-events:none; border-radius:43px;
+              background:radial-gradient(130% 100% at 50% 50%, transparent 55%, rgba(0,0,0,.55) 100%); }
+
+  /* each record = one plane (spine strip + cover) hinged at its slot, leaning toward center */
+  .rec { position:absolute; top:50%; transform-style:preserve-3d; transform-origin:left center; }
+  .rec .plane { position:relative; display:flex; transform-origin:left center; }
+  .cover { background-size:cover; background-position:center;
+           box-shadow:inset 0 0 22px rgba(0,0,0,.5), inset 0 0 3px rgba(255,255,255,.10); }
+  .cover::after { content:''; position:absolute; inset:0;
+           background:linear-gradient(105deg, rgba(255,255,255,.14) 0%, transparent 30%),
+                      radial-gradient(120% 120% at 80% 110%, rgba(60,35,10,.35), transparent 55%);
+           mix-blend-mode:overlay; }
+  .spine { flex:none; display:flex; align-items:center; justify-content:center; overflow:hidden;
+           box-shadow:inset -2px 0 4px rgba(0,0,0,.45), inset 0 0 6px rgba(0,0,0,.35); }
+  .spine span { writing-mode:vertical-rl; font-size:9.5px; font-weight:700; letter-spacing:1.2px;
+           color:rgba(245,238,220,.88); text-transform:uppercase; white-space:nowrap;
+           text-shadow:0 1px 2px rgba(0,0,0,.8); }
+  .wear::before { content:''; position:absolute; inset:0; pointer-events:none;
+           background:linear-gradient(90deg, rgba(235,220,190,.16), transparent 12%),
+                      linear-gradient(270deg, rgba(235,220,190,.10), transparent 10%),
+                      linear-gradient(0deg, rgba(120,90,50,.18), transparent 14%); }
+</style>
+</head>
+<body>
+  <div class="notes">
+    <h1>v22 — Crate Fan</h1>
+    <div class="row">
+      <button id="bFold" class="on">Folded 5.4″</button>
+      <button id="bUnfold">Unfolded 7.6″</button>
+    </div>
+    Like the photo: records at a uniform tight pitch, each leaning toward the center — edge records go edge-on (spines), center ones open toward you, and a natural gap splits the row at center. Lean jitter + vintage grade. Drag / scroll-wheel to move. Unfolded: records scale up to fill the taller shelf and the center gap lands on the hinge.
+    <div class="ctl"><label>center angle <b id="vCenter">44°</b></label>
+      <input type="range" id="sCenter" min="25" max="70" value="44"></div>
+    <div class="ctl"><label>edge angle <b id="vEdge">74°</b></label>
+      <input type="range" id="sEdge" min="60" max="89" value="74"></div>
+    <div class="ctl"><label>pitch <b id="vPitch">13px</b></label>
+      <input type="range" id="sPitch" min="10" max="80" value="13"></div>
+    <div class="ctl"><label>lean jitter <b id="vJit">2°</b></label>
+      <input type="range" id="sJit" min="0" max="8" value="2"></div>
+    <div class="ctl"><label>vintage grade <b id="vVin">0.42</b></label>
+      <input type="range" id="sVin" min="0" max="100" value="42"></div>
+    <div class="hint">SwiftUI port after sign-off: sleeve angle becomes f(distance from screen center), recomputed while scrolling; pitch becomes fixed offset with overlap; gyro tilt layers on top of the fan angle.</div>
+  </div>
+
+  <div class="phone">
+    <div class="title">Playlists</div>
+    <div class="sub">← drag · tap a sleeve to open →</div>
+    <div class="shelf" id="shelf"><div class="row" id="row"></div></div>
+    <div class="lightpool"></div>
+    <div class="floor"></div>
+    <div class="vignette"></div>
+  </div>
+
+<script>
+const ITEMS = [
+  ["Lib 2026",      "linear-gradient(160deg,#7a5c3e,#3a2b1d 60%,#17110b)"],
+  ["Eurobeat",      "linear-gradient(150deg,#b04a3a,#5e2320 55%,#1a0d0c)"],
+  ["Chill",         "linear-gradient(155deg,#4a6b7a,#233a45 60%,#0e161b)"],
+  ["Jap Vibes 2",   "linear-gradient(145deg,#8a6a9e,#3e2f52 55%,#151020)"],
+  ["Lib3",          "linear-gradient(165deg,#6e7a4a,#37402a 60%,#141710)"],
+  ["Kind of Blue",  "linear-gradient(150deg,#3f6f96,#1d3a56 55%,#0b141f)"],
+  ["Bitches Brew",  "linear-gradient(140deg,#96703f,#4a3520 55%,#171009)"],
+  ["Blue Train",    "linear-gradient(160deg,#4a5f8a,#26314e 60%,#10141f)"],
+  ["A Love Supreme","linear-gradient(150deg,#a08a5f,#574527 55%,#191309)"],
+  ["Night Shift",   "linear-gradient(145deg,#5f7f8a,#2c454e 60%,#101c20)"],
+  ["Dilla Time",    "linear-gradient(140deg,#8a5f4a,#452e23 60%,#170f0b)"],
+  ["Lo-Fi Room",    "linear-gradient(160deg,#6b5a7a,#342c40 55%,#12101a)"],
+  ["Sunday Tapes",  "linear-gradient(150deg,#9e8a6a,#54452e 60%,#181309)"],
+  ["Workout",       "linear-gradient(155deg,#a05a4a,#52281f 55%,#170b08)"],
+  ["Road Trip",     "linear-gradient(145deg,#7a7a4a,#3e3e26 60%,#14140c)"],
+  ["Late Night",    "linear-gradient(160deg,#4a4a6e,#232338 55%,#0d0d16)"],
+];
+const SPINE = 16;
+let H = 300, COVER = 300, W = 466;
+const row = document.getElementById('row'), shelf = document.getElementById('shelf');
+const phone = document.querySelector('.phone');
+
+function jit(i, s){ const x = Math.sin(i*127.1 + s*311.7)*43758.5453; return x - Math.floor(x); }
+
+let els = [];
+function build(){
+  W = shelf.clientWidth;
+  H = Math.round(shelf.clientHeight * 0.78);
+  COVER = H;                       // square jacket, like the photo
+  row.innerHTML = '';
+  els = ITEMS.map((it,i)=>{
+    const [name, art] = it;
+    const el = document.createElement('div');
+    el.className = 'rec';
+    el.innerHTML = `
+      <div class="plane">
+        <div class="spine wear" style="width:${SPINE}px;height:${H}px;background:linear-gradient(180deg,rgba(255,255,255,.08),transparent),${art}"><span>${name}</span></div>
+        <div class="cover wear" style="width:${COVER}px;height:${H}px;background:${art}"></div>
+      </div>`;
+    row.appendChild(el);
+    return el;
+  });
+  scroll = 0;                      // re-center
+}
+
+const S = { center:44, edge:74, pitch:13, jit:2, vin:42 };
+for (const [k,id,fmt,out] of [["center","sCenter",v=>v+"°","vCenter"],["edge","sEdge",v=>v+"°","vEdge"],
+                              ["pitch","sPitch",v=>v+"px","vPitch"],["jit","sJit",v=>v+"°","vJit"],
+                              ["vin","sVin",v=>(v/100).toFixed(2),"vVin"]]) {
+  document.getElementById(id).addEventListener('input', e=>{ S[k]=+e.target.value;
+    document.getElementById(out).textContent = fmt(+e.target.value); layout(); });
+}
+
+let scroll = 0; // set after first layout
+let drag=null;
+shelf.addEventListener('pointerdown',e=>{drag={x:e.clientX,s:scroll};shelf.setPointerCapture(e.pointerId);});
+shelf.addEventListener('pointermove',e=>{if(drag){scroll=drag.s-(e.clientX-drag.x);layout();}});
+shelf.addEventListener('pointerup',()=>drag=null);
+shelf.addEventListener('wheel',e=>{scroll+=e.deltaY;layout();},{passive:true});
+
+function layout(){
+  const half = W/2;
+  const vin = S.vin/100;
+  const total = (ITEMS.length-1)*S.pitch;
+  if (scroll === 0) scroll = total/2 - half + S.pitch; // center the row, gap at middle
+  els.forEach((el,i)=>{
+    const x = i*S.pitch - scroll;                       // hinge x in viewport
+    const d = Math.max(-1, Math.min(1, (x - half)/half));
+    const a = Math.abs(d);
+    const ang = S.center + (S.edge - S.center)*Math.pow(a, 1.25);
+    const lean = (jit(i,1)-0.5)*2*S.jit;
+    const vy   = (jit(i,2)-0.5)*6;
+    const mirror = d < 0;                               // left half leans left, faces center
+    // right half: plane extends right, rotateY(-ang). left half: rotateY(-(180-ang)) extends left (backface)
+    const rotY = mirror ? -(180 - ang) : -ang;
+    el.style.transform = `translate(${x}px, ${vy - H/2}px) rotateY(${rotY + lean}deg)`;
+    el.style.zIndex = Math.round(1000 - a*500);
+    const plane = el.querySelector('.plane');
+    const f = `sepia(${0.35*vin}) saturate(${1-0.35*vin}) brightness(${1-0.12*vin}) contrast(${1-0.05*vin})`;
+    plane.style.filter = f;
+    // spine text upright on mirrored half (backface flips horizontally -> undo with scaleX)
+    el.querySelector('.spine span').style.transform = mirror ? 'scaleX(-1)' : 'none';
+  });
+}
+const bF = document.getElementById('bFold'), bU = document.getElementById('bUnfold');
+function setFold(inner){
+  phone.classList.toggle('inner', inner);
+  bF.classList.toggle('on', !inner); bU.classList.toggle('on', inner);
+  setTimeout(()=>{ build(); layout(); }, 340);   // after width transition
+}
+bF.onclick = ()=>setFold(false);
+bU.onclick = ()=>setFold(true);
+
+build();
+layout();</script>
+</body>
+</html>

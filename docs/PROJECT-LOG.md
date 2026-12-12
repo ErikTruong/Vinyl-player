@@ -662,8 +662,46 @@ fly-to-center animation lands in the new seat unchanged.
 
 ## 2026-12-12 — v0.6.3: shelf pushed further (coverAngle 52° -> 62°, gap 6pt -> 2pt)
 
-Owner: "close but not there yet. A smaller gap between the records and
-an even steeper angle." coverAngle 52 -> 62 (cos 62° ≈ 0.47), hit-margin
+Owner: "close but not there yet. A smaller gap between the records and an
+even steeper angle." coverAngle 52 -> 62 (cos 62° ≈ 0.47), hit-margin
 3 -> 2, LazyHStack spacing 3 -> 0. Pitch per sleeve 22+0.62h -> 18+0.47h:
 ~40pt tighter per record at folded height; covers nearly touch (2pt dead
 margin, spine hinge now -28°). Seat/fly math unchanged — all derived.
+
+## 2026-12-12 — v0.7.0: Crate Fan shelf (mockup-v22 ported to SwiftUI)
+
+Owner-approved interactive mockup docs/mockups/mockup-v22.html replaced the
+fixed-angle shelf: every sleeve now leans toward screen center like records
+fanned in a crate. Owner-chosen settings (ShelfGeometry is the single source
+of truth): centerAngle 44°, edgeAngle 74° (face angle from the screen plane,
+ramped by |d|^1.25 where d = (hinge x − screen center)/half-width, clamped
+±1), pitch 0.043·sleeveH (13px @ 300 — heavy overlap, only center sleeves
+open toward the viewer), lean jitter ±2° hashed from the playlist id
+(FNV-1a, stable across scrolls and launches), vintage grade 0.42 approximated
+as .saturation(0.85) + .brightness(-0.05) + brown wash
+(Color(0.25,0.15,0.05) @ 0.10) on the cover face only.
+
+Geometry: each sleeve occupies a fixed pitch-wide layout slot (hinges exactly
+`pitch` apart); the visual sleeve is an overlay hinged at the slot's leading
+edge whose tappable frame width tracks the LIVE fan angle (v0.5.8 lesson:
+the frame IS the hit area). The left half of the screen is scaleEffect(x:−1)
+about the hinge: the plane leans left and shows the cover's backface
+(mirrored cover — intended), spine text counter-mirrored to stay readable.
+The center gap emerges naturally from the mirror — no artificial gap.
+zIndex = 1000 − |d|·500 so center sleeves draw on top.
+
+Live angle while scrolling: SleeveFrameKey (v0.5.8 sourceFrame machinery)
+now reports each sleeve's fixed slot frame in the shelf coordinate space;
+PlaylistsView stores it and feeds the live hinge x into RecordSleeve, so
+the fan recomputes every scroll frame (no iOS 17 scroll APIs). Gyro tilt
+(±14° CoreMotion roll) is unchanged and layers on top of the fan angle.
+
+Fly-out: start angle = the sleeve's live fan angle captured at open
+(ramp + jitter + tilt). Mirrored-half sleeves start at fan+tilt−180 —
+2D-identical to the mirrored shelf face — and sweep through edge-on to
+flat, so the mirror→normal content swap happens at zero projected width
+and the flight doesn't pop. Seat center mirrors about the hinge
+(slot.minX ± spineW + ½·cos(fan+tilt)·h). Row auto-centers on first load
+(ScrollViewReader.scrollTo mid item) so the gap lands at screen center.
+
+About string -> Vinyl Player 0.7.0.

@@ -4,16 +4,30 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 
-// MARK: - v0.5 record-sleeve shelf (mockup-v21)
+// MARK: - v0.7 crate-fan shelf (mockup-v22)
 //
-// Each playlist is a record sleeve standing on a horizontal shelf:
-// a 16pt spine (vertical name, gradient from the artwork colours or a
-// stable hue hashed from the playlist id) + a square cover face rotated
-// 90° about its leading edge so it recedes, the whole sleeve rotated
-// -28° about the Y axis (v0.6.3: was -38°; cover now 62°, see ShelfGeometry).
-// CoreMotion roll (±14°, low-pass smoothed) is
-// added to the base angle of every sleeve so the shelf "leans" with the
-// phone, exactly like the mockup's --tilt slider.
+// Each playlist is a record sleeve hinged at a uniform tight pitch
+// (0.043 x sleeve height), leaning toward the shelf centre like records
+// fanned in a crate: the face angle from the screen plane ramps from
+// centerAngle (44 deg) at screen centre to edgeAngle (74 deg) at the
+// screen edges (|d|^1.25 ramp), plus a deterministic per-playlist lean
+// jitter (+-2 deg) and the CoreMotion roll tilt (+-14 deg, low-pass
+// smoothed) layered on top. The angle is recomputed from each sleeve's
+// LIVE global x while scrolling (SleeveFrameKey preference machinery,
+// v0.5.8).
+//
+// The left half of the screen mirrors the right half: the sleeve is
+// scaleEffect(x: -1), so its plane leans left and shows the cover's
+// backface (horizontally mirrored cover — the intended look), with the
+// spine text counter-mirrored so it stays readable. Because the two
+// halves lean away from each other, a natural gap opens at screen
+// centre — no artificial gap is added.
+//
+// SwiftUI FLATTENS nested rotation3DEffect (no preserve-3d), so each
+// face gets ONE rotation with additive angles (v0.5 review lesson):
+// cover = ang + tilt, spine = ang - 90 + tilt. The cover matches the
+// mockup's CSS exactly; the spine keeps the v0.5 perpendicular compromise
+// (the mockup's spine is coplanar with the cover) — owner-approved look.
 
 // MARK: - Gyro tilt
 
@@ -135,6 +149,14 @@ final class SleevePaletteStore: ObservableObject {
 
 let kShelfSpace = "shelf"
 
+/// v0.7: reports each sleeve's HINGE slot frame (the fixed pitch-wide
+/// layout slot, NOT the variable visual frame) in the shelf coordinate
+/// space. Two consumers:
+///  - PlaylistsView feeds the slot's live minX into `RecordSleeve.hingeX`
+///    so the fan angle recomputes WHILE scrolling;
+///  - SleeveDetailOverlay uses it as the fly-out seat anchor (the hinge
+///    is slot.minX, the cover's visual center is half a projection from
+///    there at the live fan angle).
 struct SleeveFrameKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -148,6 +170,10 @@ struct SleeveCoverFace: View {
     let playlist: Playlist
     let side: CGFloat
     var titleSize: CGFloat = 12
+    /// v0.7 vintage grade (owner-approved mockup-v22, grade 0.42):
+    /// desaturate + darken the whole cover face (artwork, title text and
+    /// bottom scrim included) — the spine stays clean.
+    var vintage: Bool = false
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -170,36 +196,112 @@ struct SleeveCoverFace: View {
         .clipShape(RoundedRectangle(cornerRadius: 3))
         .overlay(RoundedRectangle(cornerRadius: 3)
             .stroke(Color.white.opacity(0.07), lineWidth: 1))
+        .modifier(VintageGrade(enabled: vintage))
+    }
+}
+
+/// v0.7 vintage grade (mockup-v22, grade 0.42): sepia(0.147)
+/// saturate(0.853) brightness(0.9496) contrast(0.979) approximated with
+/// native modifiers — saturation 0.85 + brightness −0.05 + a warm brown
+/// wash (owner-approved approximation; no CoreImage at render time).
+private struct VintageGrade: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .saturation(0.85)
+                .brightness(-0.05)
+                .overlay(Color(red: 0.25, green: 0.15, blue: 0.05).opacity(0.10))
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Shelf geometry (single source of truth for the crate fan)
+
+/// v0.7 crate-fan constants, ported from the owner-approved mockup-v22
+/// sliders: centerAngle 44°, edgeAngle 74°, pitch 13px @ 300px sleeve
+/// (= 0.043·h), lean jitter ±2° deterministic per playlist id, vintage
+/// grade 0.42 (applied in SleeveCoverFace / VintageGrade).
+enum ShelfGeometry {
+    /// Cover face angle from the screen plane at screen center (deg).
+    static let centerAngle: Double = 44
+    /// Cover face angle from the screen plane at the screen edges (deg).
+    static let edgeAngle: Double = 74
+    /// Exponent of the |d| ramp (mockup: pow(|d|, 1.25)).
+    static let rampExponent: Double = 1.25
+    /// Hinge-to-hinge pitch as a fraction of sleeve height (13/300).
+    static let pitchFactor: CGFloat = 0.043
+    /// Deterministic per-playlist lean jitter amplitude (±deg).
+    static let jitterDeg: Double = 2
+    /// Owner-approved vintage grade (0…1); the SwiftUI approximation of
+    /// 0.42 lives in VintageGrade.
+    static let vintage: Double = 0.42
+    /// Spine strip width — also the hinge offset inside the slot frame.
+    static let spineW: CGFloat = 16
+    /// Dead margin added to the projected cover for the tappable frame.
+    static let hitMargin: CGFloat = 2
+
+    static func pitch(height: CGFloat) -> CGFloat {
+        height * pitchFactor
+    }
+
+    /// Deterministic FNV-1a hash of the playlist id (same pattern as the
+    /// palette fallback — NOT hashValue, which is seeded per launch),
+    /// mapped to a stable lean jitter in ±jitterDeg. Stable across
+    /// scrolls and launches.
+    static func jitterDeg(for id: String) -> Double {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in id.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return (Double(h % 10_000) / 10_000.0 - 0.5) * 2.0 * jitterDeg
+    }
+
+    /// Fan angle (deg from the screen plane) for a sleeve whose hinge
+    /// sits at `hingeX` in a shelf whose screen center is `screenCenterX`
+    /// with half-width `halfWidth`. Re-evaluated on every scroll frame
+    /// from the live global x (SleeveFrameKey).
+    static func fanAngle(hingeX: CGFloat, screenCenterX: CGFloat, halfWidth: CGFloat) -> Double {
+        guard halfWidth > 0 else { return centerAngle }
+        let d = min(max(Double((hingeX - screenCenterX) / halfWidth), -1), 1)
+        let a = pow(abs(d), rampExponent)
+        return centerAngle + (edgeAngle - centerAngle) * a
+    }
+
+    /// Projected cover width at a face angle (cos of the angle).
+    static func projection(height: CGFloat, angleDeg: Double) -> CGFloat {
+        height * CGFloat(cos(angleDeg * .pi / 180.0))
+    }
+
+    /// Full tappable width at a face angle: spine + projected cover +
+    /// margin. v0.7: the frame tracks the LIVE fan angle so the whole
+    /// cover stays tappable without the (mirrored) frame of one sleeve
+    /// stealing taps from its neighbours (v0.5.8 lesson: the frame IS
+    /// the hit area — contentShape cannot extend a Button beyond it).
+    static func hitWidth(height: CGFloat, angleDeg: Double) -> CGFloat {
+        spineW + projection(height: height, angleDeg: angleDeg) + hitMargin
     }
 }
 
 // MARK: - Record sleeve
 
-/// v0.6.3: owner wanted it pushed further — "smaller gap between the
-/// records and an even steeper angle". Cover face angle 52° -> 62° off
-/// the screen plane (cos 62° ≈ 0.47), inter-sleeve gap 6pt -> 2pt
-/// (hit-margin 3 -> 2, LazyHStack spacing 3 -> 0). Pitch per sleeve
-/// drops from 22+0.62h to 18+0.47h — at folded height that's ~40pt
-/// tighter per record. Spine hinge follows (62 − 90 = -28°).
-enum ShelfGeometry {
-    static let coverAngle: Double = 62
-    /// cos(62°) — projected cover width as a fraction of sleeve height.
-    static let coverProj: CGFloat = 0.47
-    /// Spine strip width — also the hinge x for the fly-out seat math.
-    static let spineW: CGFloat = 16
-    /// Full tappable width: spine + projected cover + 2pt margin (v0.6.3:
-    /// was 3pt — owner wanted a tighter gap). v0.5.8: this is now the
-    /// LAYOUT frame (owner: only the name/spine responded — contentShape
-    /// cannot extend a Button's hit area beyond its frame).
-    static func hitWidth(height: CGFloat) -> CGFloat {
-        spineW + height * coverProj + 2
-    }
-}
-
+/// One fanned record. The LAYOUT is a fixed pitch-wide slot (hinges stay
+/// exactly `pitch` apart regardless of angle); the visual sleeve is an
+/// overlay hinged at the slot's leading edge whose frame width tracks
+/// the live fan angle, so the whole cover is tappable (v0.5.8 lesson).
+/// Left of screen center the whole sleeve is scaleEffect(x: −1): the
+/// plane leans left and shows the cover's backface (mirrored cover —
+/// intended), spine text counter-mirrored to stay readable.
 struct RecordSleeve: View {
     let playlist: Playlist
     let height: CGFloat
     let tilt: Double
+    /// Live hinge x in the shelf space (from SleeveFrameKey), nil until
+    /// the first preference pass.
+    let hingeX: CGFloat?
+    let screenCenterX: CGFloat
+    let halfWidth: CGFloat
     let onTap: () -> Void
     let onOpenDetail: () -> Void
     let onPlayNow: () -> Void
@@ -208,46 +310,70 @@ struct RecordSleeve: View {
 
     private let spineW: CGFloat = ShelfGeometry.spineW
 
-    var body: some View {
-        Button(action: onTap) {
-            // v0.5 review: SwiftUI FLATTENS nested rotation3DEffect (no
-            // preserve-3d) — a 90°-rotated child inside a rotated parent
-            // collapses to zero width. Each face therefore gets ONE rotation
-            // with additive angles (cover = 90 + (coverAngle-90+tilt)
-            // = coverAngle+tilt), which is geometrically identical to the
-            // mockup's CSS.
-            ZStack(alignment: .leading) {
-                spine
-                    .rotation3DEffect(.degrees(ShelfGeometry.coverAngle - 90 + tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
-                // Cover hinge sits on the spine's right edge; frame(width: 0)
-                // keeps the rotated face out of the layout footprint.
-                SleeveCoverFace(playlist: playlist, side: height)
-                    .rotation3DEffect(.degrees(ShelfGeometry.coverAngle + tilt), axis: (x: 0, y: 1, z: 0),
-                                      anchor: .leading, perspective: 0.28)
-                    .frame(width: 0, height: height, alignment: .leading)
-                    .offset(x: spineW)
-            }
-            // v0.5.8: the frame IS the visual footprint (spine + projected
-            // cover) so the WHOLE cover is tappable, not just the spine —
-            // contentShape cannot extend a Button's hit area beyond its
-            // frame, so the old 16pt frame + SleeveHitShape trick only ever
-            // made the spine strip respond (owner report). Shelf spacing
-            // shrank to 3pt to match (PlaylistsView; now 0pt spacing + the
-            // 2pt hit-margin inside hitWidth, v0.6.3).
-            .frame(width: ShelfGeometry.hitWidth(height: height), height: height,
-                   alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(SleevePressStyle())
-        .contextMenu {
-            Button("Open Track List", action: onOpenDetail)
-            Button("Play Now", action: onPlayNow)
-        }
-        .background(frameReporter)
-        .onAppear { palettes.sampleIfNeeded(for: playlist) }
+    /// Live fan angle for this sleeve (base ramp + per-playlist jitter);
+    /// the gyro tilt is layered on inside the face rotations, exactly
+    /// like the mockup's --tilt slider adding to rotY + lean.
+    private var baseAngle: Double {
+        let hinge = hingeX ?? screenCenterX
+        return ShelfGeometry.fanAngle(hingeX: hinge, screenCenterX: screenCenterX,
+                                      halfWidth: halfWidth)
+            + ShelfGeometry.jitterDeg(for: playlist.id)
     }
 
-    private var spine: some View {
+    /// Left half of the screen → mirrored sleeve (leans left, backface).
+    private var mirrored: Bool { (hingeX ?? screenCenterX) < screenCenterX }
+
+    /// Tappable frame width at the live angle.
+    private var faceWidth: CGFloat {
+        ShelfGeometry.hitWidth(height: height, angleDeg: baseAngle + tilt)
+    }
+
+    var body: some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .frame(width: ShelfGeometry.pitch(height: height), height: height)
+            .overlay(alignment: .leading) {
+                Button(action: onTap) {
+                    sleeveFaces(mirroredText: mirrored)
+                        .frame(width: faceWidth, height: height, alignment: .leading)
+                        .contentShape(Rectangle())
+                        // Mirror about the slot's leading edge (= the mockup
+                        // hinge x): spine lands just left of the hinge, the
+                        // cover extends further left showing its backface,
+                        // and the hit frame mirrors with the content.
+                        .scaleEffect(x: mirrored ? -1 : 1, y: 1, anchor: .leading)
+                }
+                .buttonStyle(SleevePressStyle())
+                .contextMenu {
+                    Button("Open Track List", action: onOpenDetail)
+                    Button("Play Now", action: onPlayNow)
+                }
+            }
+            .zIndex(1000 - abs(Double((hingeX ?? screenCenterX) - screenCenterX)
+                                / Double(max(halfWidth, 1))) * 500)
+            .background(frameReporter)
+            .onAppear { palettes.sampleIfNeeded(for: playlist) }
+    }
+
+    /// Spine + cover faces with ONE rotation each and additive angles
+    /// (SwiftUI flattens nested rotation3DEffect — v0.5 review lesson).
+    /// `ang` is the face angle from the screen plane; `tilt` is added on
+    /// top (gyro). The cover is hinged at the spine's right edge and
+    /// frame(width: 0) keeps the rotated face out of the layout footprint.
+    private func sleeveFaces(mirroredText: Bool) -> some View {
+        let ang = baseAngle + tilt
+        return ZStack(alignment: .leading) {
+            spine(mirroredText: mirroredText)
+                .rotation3DEffect(.degrees(ang - 90), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
+            SleeveCoverFace(playlist: playlist, side: height, vintage: true)
+                .rotation3DEffect(.degrees(ang), axis: (x: 0, y: 1, z: 0),
+                                  anchor: .leading, perspective: 0.28)
+                .frame(width: 0, height: height, alignment: .leading)
+                .offset(x: spineW)
+        }
+    }
+
+    private func spine(mirroredText: Bool) -> some View {
         let p = palettes.palette(for: playlist)
         return ZStack {
             LinearGradient(colors: [p.dark, p.light, p.dark],
@@ -260,6 +386,10 @@ struct RecordSleeve: View {
                 .minimumScaleFactor(0.7)
                 .rotationEffect(.degrees(90))
                 .frame(height: height - 16)
+                // Backface flips horizontally — undo it on the text so
+                // the spine stays readable on the mirrored half (mockup
+                // does the same with scaleX(-1) on .spine span).
+                .scaleEffect(x: mirroredText ? -1 : 1, y: 1)
         }
         .frame(width: spineW, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 2))
@@ -268,8 +398,8 @@ struct RecordSleeve: View {
         .shadow(color: .black.opacity(0.55), radius: 10, x: 6, y: 8)
     }
 
-    /// Reports the sleeve's layout frame in the shelf coordinate space so
-    /// the detail overlay knows where the flying sleeve should start.
+    /// Reports the fixed pitch-wide slot frame in the shelf space so the
+    /// fan angle and the fly-out seat can recompute from live x.
     private var frameReporter: some View {
         GeometryReader { proxy in
             Color.clear.preference(key: SleeveFrameKey.self,
@@ -312,51 +442,75 @@ struct SleeveDetailOverlay: View {
     @State private var flyOffset: CGSize = .zero
     @State private var targetCenter: CGPoint = .zero
     @State private var flyAngle: Double
-    /// Tilt captured at open — close() must return to the shelf cover's
-    /// angle (coverAngle+tilt), not a fixed angle (review m5: tiny snap when the
-    /// phone is tilted).
+    /// v0.7: the sleeve's fan angle (ramp + jitter, WITHOUT tilt) captured
+    /// at open. The seat angle is fan + tilt; close() must return there,
+    /// not to a fixed constant (v0.5.2 review m5 lesson).
+    private let fanAtOpen: Double
+    /// v0.7: true if the sleeve sat left of screen center (mirrored half).
+    /// A mirrored shelf face (scaleEffect x:−1 at +ang) is 2D-identical to
+    /// an UNmirrored face rotated ang−180 (backface = mirrored cover), so
+    /// the flight starts there and sweeps through edge-on to flat — the
+    /// mirror→normal content swap happens exactly at zero projected width,
+    /// so the flight never pops.
+    private let mirrorAtOpen: Bool
+    /// Seat angle including the mirror half (see mirrorAtOpen).
+    private var seatAngle: Double {
+        mirrorAtOpen ? fanAtOpen + tiltAtOpen - 180 : fanAtOpen + tiltAtOpen
+    }
+    /// Tilt captured at open (gyro layers on top of the fan angle).
     private let tiltAtOpen: Double
+    /// Screen center captured at open — the fan's mirror axis, used for
+    /// the seat math (the fan center IS screen center, mockup-v22).
+    private let screenCenterX: CGFloat
     @State private var discVisible = false
     @State private var discOffset: CGFloat = 0
     @State private var showButtons = false
     @State private var spinAngle: Double = 0
 
-    /// Reviewer M1: sourceFrame is the SPINE's layout frame (16pt wide),
-    /// so the seat size must be driven by HEIGHT — the cover face is a
-    /// sleeveH×sleeveH square, and a uniform scale of height/targetSide
-    /// seats it at exactly that square. (Width-based scale seated a
-    /// constant 150×150 → visible pop at both ends of the flight.)
+    /// Reviewer M1: sourceFrame is the pitch-wide HINGE slot, so the seat
+    /// size must be driven by HEIGHT — the cover face is a sleeveH×sleeveH
+    /// square, and a uniform scale of height/targetSide seats it at
+    /// exactly that square.
     private var seatScale: CGFloat { max(sourceFrame.height, 1) / targetSide }
 
-    /// Review pass 2 (minor 1): the visible cover face is hinged at the
-    /// spine's RIGHT edge and projects coverProj·h to the right
-    /// (= cos(coverAngle)·h), so its visual center — not the spine's
-    /// center — is where the flying sleeve must seat, or the flight pops
-    /// half a projection left.
-    /// v0.5.2 (review 3, M2): half-projection depends on tilt —
-    /// 0.5·h·cos(coverAngle+tilt), e.g. ≈ 0.12–0.33·h across ±14° at the
-    /// current 62° — so use the live angle.
-    /// v0.5.8: sourceFrame is now the FULL hit frame (spine + projection +
-    /// margin) — the hinge is at minX + spineW, and the cover's visual center
-    /// sits half a projection right of that hinge.
+    /// The visible cover face is hinged at the spine's RIGHT edge
+    /// (slot.minX + spineW) and projects cos(fan+tilt)·h to the right —
+    /// or, on the mirrored half (scaleEffect about the slot's leading
+    /// edge), the mirror image of that point: slot.minX − spineW − half.
+    /// The cover's visual center — not the slot's center — is where the
+    /// flying sleeve must seat, or the flight pops sideways.
     private var seatCenter: CGPoint {
-        let half = 0.5 * sourceFrame.height * cos((ShelfGeometry.coverAngle + tiltAtOpen) * .pi / 180)
-        return CGPoint(x: sourceFrame.minX + ShelfGeometry.spineW + half, y: sourceFrame.midY)
+        let half = ShelfGeometry.projection(height: sourceFrame.height,
+                                            angleDeg: fanAtOpen + tiltAtOpen) / 2
+        let mirror = sourceFrame.minX < screenCenterX
+        let x = mirror ? sourceFrame.minX - ShelfGeometry.spineW - half
+                       : sourceFrame.minX + ShelfGeometry.spineW + half
+        return CGPoint(x: x, y: sourceFrame.midY)
     }
 
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
+         screenCenterX: CGFloat,
          onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
         self.playlist = playlist
         self.sourceFrame = sourceFrame
         self.targetSide = targetSide
+        self.screenCenterX = screenCenterX
         self.onPlay = onPlay
         self.onFinished = onFinished
         _flyScale = State(initialValue: max(sourceFrame.height, 1) / targetSide)
-        // v0.5.2 (review 3, M1): seat at the SHELF COVER's angle (52+tilt),
-        // not the spine's (-38+tilt) — the flying face is the cover face, and
-        // -38 leaned it opposite the shelf (0.79h vs 0.62h projection).
-        _flyAngle = State(initialValue: ShelfGeometry.coverAngle + tilt)
+        // v0.7: seat at the sleeve's LIVE fan angle (+tilt) — the fan
+        // center is screen center, so a sleeve near center starts nearly
+        // flat (44°) and one at the edge starts nearly edge-on (74°).
+        // Mirrored-half sleeves start at fan+tilt−180 (see mirrorAtOpen).
         self.tiltAtOpen = tilt
+        self.mirrorAtOpen = sourceFrame.minX < screenCenterX
+        self.fanAtOpen = ShelfGeometry.fanAngle(hingeX: sourceFrame.minX,
+                                                screenCenterX: screenCenterX,
+                                                halfWidth: max(screenCenterX, 1))
+            + ShelfGeometry.jitterDeg(for: playlist.id)
+        _flyAngle = State(initialValue: self.mirrorAtOpen
+            ? self.fanAtOpen + tilt - 180
+            : self.fanAtOpen + tilt)
     }
 
     var body: some View {
@@ -380,7 +534,7 @@ struct SleeveDetailOverlay: View {
                     .opacity(discVisible ? 1 : 0)
                     .allowsHitTesting(false)
 
-                SleeveCoverFace(playlist: playlist, side: targetSide, titleSize: 15)
+                SleeveCoverFace(playlist: playlist, side: targetSide, titleSize: 15, vintage: true)
                     .frame(width: targetSide, height: targetSide)
                     .rotation3DEffect(.degrees(flyAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
                     .scaleEffect(flyScale)
@@ -430,7 +584,7 @@ struct SleeveDetailOverlay: View {
             flyScale = seatScale
             flyOffset = CGSize(width: seatCenter.x - target.midX,
                                height: seatCenter.y - target.midY)
-            flyAngle = ShelfGeometry.coverAngle + tiltAtOpen
+            flyAngle = seatAngle
         }
         DispatchQueue.main.async {
             // Phase 1: fly to center, rotate flat.
@@ -481,7 +635,7 @@ struct SleeveDetailOverlay: View {
             let c = self.targetCenter
             withAnimation(.easeIn(duration: self.flyDuration)) {
                 self.dimmed = false
-                self.flyAngle = ShelfGeometry.coverAngle + self.tiltAtOpen
+                self.flyAngle = self.seatAngle
                 self.flyScale = self.seatScale
                 self.flyOffset = CGSize(width: self.seatCenter.x - c.x,
                                         height: self.seatCenter.y - c.y)
