@@ -31,8 +31,9 @@ struct PlaylistsView: View {
                 // Folded portrait ≈ 236pt sleeve height (mockup); unfolded bigger.
                 let sleeveH = min(max(geo.size.height * 0.46, 180), 340)
                 // Visual sleeve width ≈ 16 + height·sin38° ≈ 0.62·height beyond
-                // the 16pt layout frame; add the mockup's 34pt gap.
-                let gap = sleeveH * 0.62 + 26
+                // the 16pt layout frame. v0.5.5: owner wanted the records closer —
+                // visible gap tightened 26pt → 10pt.
+                let gap = sleeveH * 0.62 + 10
 
                 ZStack {
                     VStack(spacing: 0) {

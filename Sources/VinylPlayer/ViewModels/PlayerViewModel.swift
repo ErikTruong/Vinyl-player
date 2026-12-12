@@ -35,6 +35,10 @@ final class PlayerViewModel: ObservableObject {
 
     private var pollTask: Task<Void, Never>?
     private var pollPauseUntil = Date()      // 429 backoff gate
+    /// v0.5.5: one playback command at a time. Rapid skip/queue taps used to
+    /// pile up PUT/POSTs; Spotify then stalls playback for a moment ("pauses
+    /// the command like an ad"). Taps arriving mid-command are dropped.
+    private var commandInFlight = false
     private var lastQueueFetch = Date.distantPast
     private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
@@ -366,8 +370,23 @@ final class PlayerViewModel: ObservableObject {
         guard hasSession else { queueItems = []; return }
         do {
             let token = try await auth.currentToken()
-            let items = try await SpotifyService(token: token).playerQueue()
+            var items = try await SpotifyService(token: token).playerQueue()
             guard !Task.isCancelled else { return }
+            // v0.5.5: queue entries can arrive as trimmed track objects with
+            // no album images — the panel then shows a wall of identical
+            // placeholders. Backfill art from the context track list by id.
+            if !contextItems.isEmpty, items.contains(where: { $0.artworkURL == nil }) {
+                items = items.map { t in
+                    guard t.artworkURL == nil else { return t }
+                    if let src = contextItems.first(where: { $0.id == t.id }),
+                       src.album?.bestImage != nil {
+                        var copy = t
+                        copy.album = src.album
+                        return copy
+                    }
+                    return t
+                }
+            }
             queueItems = items
         } catch {
             // transient — keep last known queue
@@ -400,24 +419,40 @@ final class PlayerViewModel: ObservableObject {
     }
 
     private func run(_ action: @escaping (SpotifyService) async throws -> Void) async {
+        guard !commandInFlight else { return }
+        // Set before any await so same-tick double taps can't both pass the
+        // guard (review #14 m3); cleared right after the do/catch so the
+        // flag is NOT held through the post-command sample delay.
+        commandInFlight = true
+        var shouldSample = false
+        var sampleDelay: UInt64 = 350_000_000
         do {
             let token = try await auth.currentToken()
             try await action(SpotifyService(token: token))
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            await sample()
+            shouldSample = true
         } catch SpotifyError.noActiveDevice {
             setStatus(SpotifyError.noActiveDevice.errorDescription)
         } catch SpotifyError.premiumRequired {
             setStatus(SpotifyError.premiumRequired.errorDescription)
         } catch SpotifyError.restrictionViolated {
             setStatus(SpotifyError.restrictionViolated.errorDescription)
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            await sample()   // device may have woken up in the meantime
+            sampleDelay = 1_500_000_000
+            shouldSample = true   // device may have woken up in the meantime
+        } catch SpotifyError.rateLimited(let retry) {
+            // v0.5.5: a 429 on a command must also pause polling — hammering
+            // after a rate-limit response digs the hole deeper.
+            pollPauseUntil = Date().addingTimeInterval(retry)
+            setStatus("Rate limited — pausing \(Int(retry))s.")
         } catch SpotifyError.unauthorized {
             setStatus(SpotifyError.unauthorized.errorDescription)
             auth.signOut()
         } catch {
             setStatus(error.localizedDescription)
+        }
+        commandInFlight = false
+        if shouldSample {
+            try? await Task.sleep(nanoseconds: sampleDelay)
+            await sample()
         }
     }
 }

@@ -74,7 +74,8 @@ struct Track: Codable, Identifiable, Hashable {
     let uri: String            // truly required — every play/queue call needs it
     let name: String
     let artists: [Artist]
-    let album: Album?          // absent on episode / simplified album-track objects
+    var album: Album?        // absent on episode / simplified album-track objects
+                             // (var: v0.5.5 queue-art backfill mutates copies)
     let durationMs: Int
 
     /// Local/offline and some queue items return `"id": null` — fall back to uri.

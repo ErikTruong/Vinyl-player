@@ -454,6 +454,39 @@ pagedTracks (SearchView pop wastes pages), deep-walk poll-loop stall,
 429 backoff for context fetches, myPlaylists >50 pagination,
 pendingQueueAdds replay-after-park cleanup.
 
+## 2026-12-11 — v0.5.5: eight-issue batch (owner test report)
+
+Owner tested the v0.5.4 build on-device and filed eight issues; all eight
+addressed (six in code, one explained, one mitigated):
+1+2. Queue cover art all-same / missing art or songs → refreshQueue now
+backfills missing album art from contextItems by track id (Track.album
+let→var for copy mutation). Root cause hypothesis: queue entries arrive as
+trimmed track objects without album images → identical placeholders.
+3. Skip/back "pauses the command like an ad" after rapid queue taps → run()
+now serializes commands (commandInFlight guard, set before first await,
+cleared before the sample delay) and a 429 on a command also gates polling
+(pollPauseUntil) with the retry window shown in the status line.
+4. Spin "stops then skips" fps → VinylRecord restructured: static
+shadow-caster base + static grooves Canvas (concentric circles are
+rotation-invariant) moved OUT of the rotating layer; only discFill and
+label+dot spin. Time-based angle + heavy per-frame Canvas/shadow was the
+drop source.
+5. Lava-lamp record style removed (owner request): LavaLampOverlay deleted,
+lavaKey gone from settings, SettingsStore.init migrates stored "lava"→
+"black". (Also the heaviest per-frame render — goo filters every frame.)
+6. Spotify-app lag after handoff: no code change — dev-mode device-handoff
+latency; our polling already pauses on background via scenePhase.
+7. Needle head lagged the arm after seek → Tonearm now has ONE animated
+driver (@State shown ∈ [-1,1], continuous psi incl. the park↔play sweep),
+synced via onAppear/onChange; instant (disablesAnimations) while scrubbing.
+8. Shelf records too far apart → visible gap 0.62h+26 → 0.62h+10;
+SleeveHitShape tightened to 0.62h+5 so neighbors can't steal taps.
+Review chain #14 fix-first (park↔play teleport M1, clear-vinyl double
+opacity m2, flag race m3) → #15 fix-first (F1: clear-style shadow inside
+rotationEffect would orbit the disc — moved outside the rotation) → #16
+ship → #17 fix-first (code clean; docs gap only — this entry) → final two
+ships on the completed state. About 0.5.4→0.5.5.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

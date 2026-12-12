@@ -12,7 +12,11 @@ final class SettingsStore: ObservableObject {
     @AppStorage("spinDirection") var spinDirection: String = SpinDirection.normalKey { didSet { objectWillChange.send() } }
     @AppStorage("tintEnabled") var tintEnabled: Bool = true { didSet { objectWillChange.send() } }
 
-    private init() {}
+    private init() {
+        // v0.5.5: the "Lava Lamp" record style was removed by owner request —
+        // migrate anyone who had it selected back to plain black vinyl.
+        if recordStyle == "lava" { recordStyle = RecordStyle.blackKey }
+    }
 
     var needle: NeedleStyle { NeedleStyle.lookup(needleStyle) }
     var spinSign: Double { spinDirection == SpinDirection.reverseKey ? -1 : 1 }
@@ -69,13 +73,13 @@ enum RecordStyle {
     static let blackKey = "black"
     static let clearKey = "clear"
     static let pictureKey = "picture"
-    static let lavaKey = "lava"
+    // v0.5.5: "Lava Lamp" removed by owner request (also the heaviest
+    // per-frame render on the disc — goo filters re-rasterized every frame).
 
     static let all: [RecordOption] = [
         RecordOption(key: blackKey, name: "Black Vinyl"),
         RecordOption(key: clearKey, name: "Clear / Smoked"),
         RecordOption(key: pictureKey, name: "Picture Disc"),
-        RecordOption(key: lavaKey, name: "Lava Lamp"),
     ]
 }
 

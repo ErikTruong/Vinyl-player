@@ -175,15 +175,16 @@ struct SleeveCoverFace: View {
 // MARK: - Record sleeve
 
 /// Hit area covering the spine PLUS the projected cover face (which lives
-/// outside the 16pt layout frame). Later shelf siblings draw on top, so
-/// overlapping the next slot is harmless.
+/// outside the 16pt layout frame). v0.5.5: shelf gap tightened to 0.62·h+10,
+/// so the hit area stops at 0.62·h+5 — just short of the next sleeve's spine
+/// — to keep a tightened shelf from stealing taps between neighbors.
 struct SleeveHitShape: Shape {
     let spineW: CGFloat
     let height: CGFloat
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.addRect(CGRect(x: rect.minX, y: rect.minY,
-                         width: spineW + height * 0.72, height: rect.height))
+                         width: spineW + height * 0.62 + 5, height: rect.height))
         return p
     }
 }

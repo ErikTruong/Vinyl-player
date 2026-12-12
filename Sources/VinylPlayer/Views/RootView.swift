@@ -223,7 +223,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.5.4")
+                    LabeledContent("App", value: "Vinyl Player 0.5.5")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }
@@ -272,21 +272,6 @@ struct SettingsView: View {
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     )
                 }
-            case RecordStyle.lavaKey:
-                // mini black record with a few orange lava blobs
-                ZStack {
-                    Circle().fill(
-                        RadialGradient(colors: [Color(hex: 0x2A2A30), Color(hex: 0x0A0A0C)],
-                                       center: UnitPoint(x: 0.38, y: 0.32), startRadius: 0, endRadius: 34)
-                    )
-                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.70))
-                        .frame(width: 15, height: 15).offset(x: -5, y: 4)
-                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.60))
-                        .frame(width: 9, height: 9).offset(x: 6, y: -6)
-                    Circle().fill(Color(hue: 30.0 / 360.0, saturation: 0.85, brightness: 0.65))
-                        .frame(width: 6, height: 6).offset(x: 5, y: 7)
-                }
-                .clipShape(Circle())
             default:
                 Circle().fill(
                     RadialGradient(colors: [Color(hex: 0x2A2A30), Color(hex: 0x0A0A0C)],
