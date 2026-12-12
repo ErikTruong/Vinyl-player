@@ -387,30 +387,39 @@ struct VinylStage: View {
         }
     }
 
-    /// Underglow ring: peaks just outside the record's edge (the opaque disc
-    /// hides the inner part anyway). Violet fallback when no cover tint yet.
+    /// v0.5.7 (owner): LARGER and gradually fusing into the background — a
+    /// broad halo whose brightness decays smoothly from just outside the disc
+    /// edge to fully transparent at the rim (no hard ring peak), plus a wide,
+    /// softer rotating sweep. Violet fallback when no cover tint yet.
+    /// s = 1.7·diameter overflows the stage box on purpose; the glow is soft
+    /// ambient light and the ZStack does not clip.
     private func underglow(diameter: CGFloat, angle: Double) -> some View {
         let glow = tintStore.tint ?? Color(hex: 0x8A2BE2)
-        let s = diameter * 1.30
+        let s = diameter * 1.7
+        // Disc edge sits at diameter/s = 0.59 of the radius — the opaque
+        // record hides everything inside that; the visible falloff is 0.59→1.
         return ZStack {
             Circle().fill(RadialGradient(
-                stops: [.init(color: glow.opacity(0.0), location: 0.74),
-                        .init(color: glow.opacity(0.40), location: 0.87),
+                stops: [.init(color: glow.opacity(0.34), location: 0.0),
+                        .init(color: glow.opacity(0.30), location: 0.45),
+                        .init(color: glow.opacity(0.18), location: 0.65),
+                        .init(color: glow.opacity(0.07), location: 0.84),
                         .init(color: glow.opacity(0.0), location: 1.0)],
                 center: .center, startRadius: 0, endRadius: s / 2))
             Circle().fill(AngularGradient(
-                gradient: Gradient(colors: [glow.opacity(0.0), glow.opacity(0.85),
-                                            glow.opacity(0.0), glow.opacity(0.40),
+                gradient: Gradient(colors: [glow.opacity(0.0), glow.opacity(0.50),
+                                            glow.opacity(0.0), glow.opacity(0.22),
                                             glow.opacity(0.0)]),
                 center: .center))
                 .rotationEffect(.degrees(angle))
                 // Review #22 B1: View.mask's value overload requires Shape;
                 // RadialGradient is a ShapeStyle/View → must use the closure
-                // form (iOS 15+).
+                // form (iOS 15+). Wide mask: peak just outside the disc
+                // (0.62), long fade to the rim.
                 .mask {
                     RadialGradient(
-                        stops: [.init(color: .black.opacity(0), location: 0.76),
-                                .init(color: .black, location: 0.88),
+                        stops: [.init(color: .black.opacity(0), location: 0.42),
+                                .init(color: .black.opacity(0.9), location: 0.62),
                                 .init(color: .black.opacity(0), location: 1.0)],
                         center: .center, startRadius: 0, endRadius: s / 2)
                 }

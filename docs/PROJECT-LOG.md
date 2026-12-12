@@ -519,6 +519,31 @@ seatCenter) follows ShelfGeometry everywhere.
 5. Spinning animation confirmed good by owner (v0.5.5 fps fix holds).
 About 0.5.5→0.5.6. Review chain: see #20+.
 
+## 2026-12-12 — v0.5.7: owner round-3 (queue rewind, needle continuation,
+shuffle reset + toggle, bigger underglow)
+
+1. Cannot rewind to a queued song once passed: Spotify's previous walks the
+CONTEXT and steps over queue detours. skip(forward:false) is now
+HISTORY-FIRST — playHistory.last is "what was playing just before", popped
+and played via playFromQueue (context stays alive); Spotify's previous only
+runs when history is empty.
+2. Needle/ended songs never advance ("only song that plays", play replays
+it): context-less players sit at the end forever. Two fixes: (a) resume
+ladder's context restart now plays AT THE CURRENT TRACK (offset) instead of
+track 1, restoring context so continuation works after that song; (b) a
+continuation watchdog in sample(): paused within 1.5 s of the track end for
+>3 s → skip(forward:true) once per track (flag resets when playing again).
+3. Shuffle silently turned off: PUT /me/player/play with context_uri and no
+state_info RESETS shuffle — every queue tap was doing that. play(contextURI:)
+gained a shuffle: parameter; VM tracks shuffleState from /me/player and
+echoes it on every context play (queue taps, playlist starts, resume
+ladder). NEW shuffle toggle in ControlsView (green when on, optimistic,
+re-synced by sample()).
+4. Underglow: owner wanted larger + gradually fusing into the background —
+halo now 1.7·diameter with a smooth 4-stop decay (no hard ring peak) and a
+wider, softer rotating sweep.
+About 0.5.7. Review chain: see #25+.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

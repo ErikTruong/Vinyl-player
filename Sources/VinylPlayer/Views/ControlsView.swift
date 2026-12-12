@@ -23,7 +23,13 @@ struct ControlsView: View {
             }
             .padding(.horizontal, 34)
 
-            HStack(spacing: 44) {
+            HStack(spacing: 30) {
+                // v0.5.7: shuffle toggle — Spotify green when active.
+                Button { vm.toggleShuffle() } label: {
+                    Image(systemName: "shuffle")
+                        .font(.title3)
+                        .foregroundStyle(vm.shuffle ? Color.green : Color.secondary)
+                }
                 Button { vm.previous() } label: {
                     Image(systemName: "backward.fill").font(.title2)
                 }
@@ -34,6 +40,9 @@ struct ControlsView: View {
                 Button { vm.next() } label: {
                     Image(systemName: "forward.fill").font(.title2)
                 }
+                // Repeat placeholder keeps the shuffle button optically
+                // centered against the transport row.
+                Color.clear.frame(width: 22, height: 22)
             }
             .buttonStyle(.plain)
             .disabled(!vm.hasSession)

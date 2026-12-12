@@ -19,6 +19,11 @@ final class PlayerViewModel: ObservableObject {
     /// The /me/player context (playlist/album that is currently playing).
     @Published var context: PlayerContext?
 
+    /// v0.5.7: shuffle state from /me/player — drives the new shuffle button
+    /// and is echoed back in every context play so queue taps stop silently
+    /// resetting it.
+    @Published var shuffle = false
+
     /// Tracks of the playing context, fetched as the Up Next fallback when the
     /// queue endpoint comes back empty (free accounts).
     @Published var contextItems: [Track] = []
@@ -46,6 +51,11 @@ final class PlayerViewModel: ObservableObject {
     /// re-append the displaced track, or repeated "previous" ping-pongs
     /// A↔B instead of walking back through history.
     private var suppressHistoryAppend = false
+    /// v0.5.7 continuation watchdog: a track that ENDED (paused at ~end) on a
+    /// context-less player never advances (owner: "the song is the only song
+    /// that plays after finishing"). We watch for it and skip ourselves.
+    private var endedWatchStart: Date?
+    private var endedHandledFor: String?
     private var lastQueueFetch = Date.distantPast
     private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
@@ -158,6 +168,7 @@ final class PlayerViewModel: ObservableObject {
                     locallyQueued.removeAll { $0.id == item.id }
                 }
                 if let p = s.progressMs { progressMs = p }
+                if let sh = s.shuffleState { shuffle = sh }
                 lastSample = Date()
             } else if hasSession, Date().timeIntervalSince(lastLiveSession) < 90 {
                 // v0.3.2: free mobile Spotify returns 204 a few seconds after
@@ -180,6 +191,23 @@ final class PlayerViewModel: ObservableObject {
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
                 spinBaseDate = Date()
+            }
+            // v0.5.7 continuation watchdog: a track that ENDED (paused within
+            // 1.5 s of its end) and did not advance within 3 s gets advanced
+            // manually — a context-less player (bare-URI plays) sits at the
+            // end forever and "play" just replays the same song (owner report).
+            if !hasSession || isPlaying || scrubbing || track == nil
+                || durationMs <= 3000 || progressMs < durationMs - 1500 {
+                endedWatchStart = nil
+                if isPlaying { endedHandledFor = nil }
+            } else if let id = track?.id, id != endedHandledFor {
+                if let t0 = endedWatchStart, Date().timeIntervalSince(t0) > 3 {
+                    endedHandledFor = id
+                    endedWatchStart = nil
+                    Task { await self.skip(forward: true) }
+                } else if endedWatchStart == nil {
+                    endedWatchStart = Date()
+                }
             }
             // Queue: refresh on track change, otherwise at most every 10 s.
             if hasSession, trackChanged || Date().timeIntervalSince(lastQueueFetch) > 10 {
@@ -284,7 +312,12 @@ final class PlayerViewModel: ObservableObject {
                 } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {}
                 if let ctx = self.context?.uri {
                     do {
-                        try await svc.play(contextURI: ctx)
+                        // v0.5.7: restart AT THE CURRENT TRACK (offset) and
+                        // keep shuffle — plain context restart jumped to
+                        // track 1 and silently turned shuffle off.
+                        try await svc.play(contextURI: ctx,
+                                          offsetTrackURI: self.track?.uri,
+                                          shuffle: self.shuffle)
                         return
                     } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {}
                 }
@@ -325,6 +358,17 @@ final class PlayerViewModel: ObservableObject {
     /// double-skipping when Spotify is merely slow.
     private func skip(forward: Bool) async {
         let before = track?.id
+        // v0.5.7: BACKWARD is history-FIRST. Spotify's previous walks the
+        // CONTEXT and steps right over queue detours (owner: can't get back
+        // to a queued song once passed). "Previous" now means "what was
+        // playing just before" — playHistory is exactly that, and
+        // playFromQueue keeps the context alive for what follows.
+        if !forward, let prev = playHistory.last, prev.id != before {
+            playHistory.removeLast()
+            suppressHistoryAppend = true
+            playFromQueue(uri: prev.uri)
+            return
+        }
         await run { try await (forward ? $0.next() : $0.previous()) }
         guard let before else { return }
         if track?.id == before {
@@ -358,10 +402,19 @@ final class PlayerViewModel: ObservableObject {
         if let ctx = context?.uri,
            contextItemsURI == ctx,
            contextItems.contains(where: { $0.uri == uri }) {
-            Task { await run { try await $0.play(contextURI: ctx, offsetTrackURI: uri) } }
+            Task { await run { try await $0.play(contextURI: ctx, offsetTrackURI: uri,
+                                                 shuffle: self.shuffle) } }
         } else {
             play(uri: uri)
         }
+    }
+
+    /// v0.5.7: shuffle toggle (Spotify green in ControlsView). Optimistic —
+    /// sample() re-syncs from the device after the command.
+    func toggleShuffle() {
+        let target = !shuffle
+        shuffle = target
+        Task { await run { try await $0.setShuffle(target) } }
     }
 
     /// POST /me/player/queue — the free-account-friendly way to add a song.
@@ -425,7 +478,8 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func play(playlist: Playlist, startingAt trackURI: String?) {
-        Task { await run { try await $0.play(contextURI: playlist.uri, offsetTrackURI: trackURI) } }
+        Task { await run { try await $0.play(contextURI: playlist.uri, offsetTrackURI: trackURI,
+                                             shuffle: self.shuffle) } }
     }
 
     var scrubbing: Bool { scrubPreviewMs != nil }

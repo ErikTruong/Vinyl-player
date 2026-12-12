@@ -21,10 +21,20 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/play", body: body)
     }
 
-    func play(contextURI: String, offsetTrackURI: String? = nil) async throws {
+    /// v0.5.7: `shuffle` is sent as state_info — a context play WITHOUT it
+    /// silently RESETS shuffle to off (owner: playlist stopped shuffled after
+    /// repeated queue taps). Always pass the user's current shuffle state.
+    func play(contextURI: String, offsetTrackURI: String? = nil,
+              shuffle: Bool? = nil) async throws {
         var body: [String: Any] = ["context_uri": contextURI]
         if let t = offsetTrackURI { body["offset"] = ["uri": t] }
+        if let shuffle { body["state_info"] = ["shuffle": shuffle] }
         try await requestVoid(.PUT, "/me/player/play", body: body)
+    }
+
+    func setShuffle(_ on: Bool) async throws {
+        try await requestVoid(.PUT, "/me/player/shuffle",
+                              query: ["state": on ? "true" : "false"])
     }
 
     func pause() async throws { try await requestVoid(.PUT, "/me/player/pause") }
