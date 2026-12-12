@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import AppIntents   // v0.6.0 CI fix: transportButton references `some AppIntent`
 
 // v0.6.0: Home Screen widget. Static record player (widgets cannot animate)
 // with real play/pause + skip buttons (iOS 17 AppIntents). Tapping the art
@@ -142,9 +143,10 @@ struct VinylWidgetView: View {
         }
         .containerBackground(for: .widget) {
             ZStack {
-                LinearGradient(colors: Color(red: 0.14, green: 0.14, blue: 0.17),
-                               Color(red: 0.08, green: 0.08, blue: 0.10))
-                RadialGradient(colors: Color.orange.opacity(0.22), Color.clear,
+                LinearGradient(colors: [Color(red: 0.14, green: 0.14, blue: 0.17),
+                                        Color(red: 0.08, green: 0.08, blue: 0.10)],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [Color.orange.opacity(0.22), Color.clear],
                                center: .center, startRadius: 2, endRadius: 150)
             }
         }
