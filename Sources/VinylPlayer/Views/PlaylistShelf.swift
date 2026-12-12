@@ -10,7 +10,7 @@ import Foundation
 // a 16pt spine (vertical name, gradient from the artwork colours or a
 // stable hue hashed from the playlist id) + a square cover face rotated
 // 90° about its leading edge so it recedes, the whole sleeve rotated
-// -38° about the Y axis (v0.6.2: back from -55°; cover now 52°, see ShelfGeometry).
+// -28° about the Y axis (v0.6.3: was -38°; cover now 62°, see ShelfGeometry).
 // CoreMotion roll (±14°, low-pass smoothed) is
 // added to the base angle of every sleeve so the shelf "leans" with the
 // phone, exactly like the mockup's --tilt slider.
@@ -175,23 +175,24 @@ struct SleeveCoverFace: View {
 
 // MARK: - Record sleeve
 
-/// v0.6.2: owner reversed the v0.5.6 lean — covers "too far away from each
-/// other", viewing angle should be "thinner". Cover face angle from the
-/// screen plane goes back 35° → 52° (more edge-on): projected width
-/// cos(52°) ≈ 0.62 of sleeve height, so each sleeve's pitch shrinks ~20% —
-/// covers sit closer AND read as thinner slabs. Spine keeps the 90° hinge
-/// (52 − 90 = -38°).
+/// v0.6.3: owner wanted it pushed further — "smaller gap between the
+/// records and an even steeper angle". Cover face angle 52° -> 62° off
+/// the screen plane (cos 62° ≈ 0.47), inter-sleeve gap 6pt -> 2pt
+/// (hit-margin 3 -> 2, LazyHStack spacing 3 -> 0). Pitch per sleeve
+/// drops from 22+0.62h to 18+0.47h — at folded height that's ~40pt
+/// tighter per record. Spine hinge follows (62 − 90 = -28°).
 enum ShelfGeometry {
-    static let coverAngle: Double = 52
-    /// cos(52°) — projected cover width as a fraction of sleeve height.
-    static let coverProj: CGFloat = 0.62
+    static let coverAngle: Double = 62
+    /// cos(62°) — projected cover width as a fraction of sleeve height.
+    static let coverProj: CGFloat = 0.47
     /// Spine strip width — also the hinge x for the fly-out seat math.
     static let spineW: CGFloat = 16
-    /// Full tappable width: spine + projected cover + 3pt margin. v0.5.8:
-    /// this is now the LAYOUT frame (owner: only the name/spine responded —
-    /// contentShape cannot extend a Button's hit area beyond its frame).
+    /// Full tappable width: spine + projected cover + 2pt margin (v0.6.3:
+    /// was 3pt — owner wanted a tighter gap). v0.5.8: this is now the
+    /// LAYOUT frame (owner: only the name/spine responded — contentShape
+    /// cannot extend a Button's hit area beyond its frame).
     static func hitWidth(height: CGFloat) -> CGFloat {
-        spineW + height * coverProj + 3
+        spineW + height * coverProj + 2
     }
 }
 
@@ -231,7 +232,8 @@ struct RecordSleeve: View {
             // contentShape cannot extend a Button's hit area beyond its
             // frame, so the old 16pt frame + SleeveHitShape trick only ever
             // made the spine strip respond (owner report). Shelf spacing
-            // shrank to 3pt to match (PlaylistsView).
+            // shrank to 3pt to match (PlaylistsView; now 0pt spacing + the
+            // 2pt hit-margin inside hitWidth, v0.6.3).
             .frame(width: ShelfGeometry.hitWidth(height: height), height: height,
                    alignment: .leading)
             .contentShape(Rectangle())
@@ -332,10 +334,10 @@ struct SleeveDetailOverlay: View {
     /// center — is where the flying sleeve must seat, or the flight pops
     /// half a projection left.
     /// v0.5.2 (review 3, M2): half-projection depends on tilt —
-    /// 0.5·h·cos(coverAngle+tilt), e.g. ≈ 0.20–0.39·h across ±14° at the
-    /// current 52° — so use the live angle.
+    /// 0.5·h·cos(coverAngle+tilt), e.g. ≈ 0.12–0.33·h across ±14° at the
+    /// current 62° — so use the live angle.
     /// v0.5.8: sourceFrame is now the FULL hit frame (spine + projection +
-    /// 3pt) — the hinge is at minX + spineW, and the cover's visual center
+    /// margin) — the hinge is at minX + spineW, and the cover's visual center
     /// sits half a projection right of that hinge.
     private var seatCenter: CGPoint {
         let half = 0.5 * sourceFrame.height * cos((ShelfGeometry.coverAngle + tiltAtOpen) * .pi / 180)

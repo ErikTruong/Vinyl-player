@@ -30,11 +30,10 @@ struct PlaylistsView: View {
             GeometryReader { geo in
                 // Folded portrait ≈ 236pt sleeve height (mockup); unfolded bigger.
                 let sleeveH = min(max(geo.size.height * 0.46, 180), 340)
-                // v0.5.8: the sleeve frame now INCLUDES the projected cover
-                // (ShelfGeometry.hitWidth), so the layout spacing is just the
-                // 3pt dead margin between one sleeve's hit edge and the next
-                // spine — same visual pitch as before, whole cover tappable.
-                let gap: CGFloat = 3
+                // v0.6.3: owner wanted a smaller gap — spacing 3 -> 0; the
+                // only dead margin between one cover's edge and the next
+                // spine is now the 2pt inside ShelfGeometry.hitWidth.
+                let gap: CGFloat = 0
 
                 ZStack {
                     VStack(spacing: 0) {

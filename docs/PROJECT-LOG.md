@@ -659,3 +659,11 @@ height — covers sit visibly closer and read as thinner slabs. Spine
 hinge follows automatically (coverAngle-90 = -38°); fly-out seat math
 (seatCenter, flyAngle) already derives from ShelfGeometry so the
 fly-to-center animation lands in the new seat unchanged.
+
+## 2026-12-12 — v0.6.3: shelf pushed further (coverAngle 52° -> 62°, gap 6pt -> 2pt)
+
+Owner: "close but not there yet. A smaller gap between the records and
+an even steeper angle." coverAngle 52 -> 62 (cos 62° ≈ 0.47), hit-margin
+3 -> 2, LazyHStack spacing 3 -> 0. Pitch per sleeve 22+0.62h -> 18+0.47h:
+~40pt tighter per record at folded height; covers nearly touch (2pt dead
+margin, spine hinge now -28°). Seat/fly math unchanged — all derived.
