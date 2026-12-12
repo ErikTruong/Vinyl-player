@@ -39,6 +39,13 @@ final class PlayerViewModel: ObservableObject {
     /// pile up PUT/POSTs; Spotify then stalls playback for a moment ("pauses
     /// the command like an ad"). Taps arriving mid-command are dropped.
     private var commandInFlight = false
+    /// v0.5.6: recently played tracks (oldest first) — powers the previous()
+    /// fallback when Spotify's previous no-ops on a context-less player.
+    private var playHistory: [Track] = []
+    /// v0.5.6 review #20 m1: the backward fallback's track change must not
+    /// re-append the displaced track, or repeated "previous" ping-pongs
+    /// A↔B instead of walking back through history.
+    private var suppressHistoryAppend = false
     private var lastQueueFetch = Date.distantPast
     private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
@@ -139,6 +146,11 @@ final class PlayerViewModel: ObservableObject {
                 deviceName = s.device?.name
                 context = s.context
                 if let item = s.item, item.id != track?.id {
+                    if let old = track, !suppressHistoryAppend {
+                        playHistory.append(old)
+                        if playHistory.count > 50 { playHistory.removeFirst() }
+                    }
+                    suppressHistoryAppend = false
                     track = item
                     durationMs = max(item.durationMs, 1)
                     trackChanged = true
@@ -303,28 +315,47 @@ final class PlayerViewModel: ObservableObject {
         return URL(string: "https://open.spotify.com/\(parts[1])/\(parts[2])")
     }
 
-    func next() { Task { await run { try await $0.next() } } }
-    func previous() { Task { await run { try await $0.previous() } } }
+    func next() { Task { await skip(forward: true) } }
+    func previous() { Task { await skip(forward: false) } }
+
+    /// v0.5.6: when Spotify's next/previous no-ops (bare-URI plays leave a
+    /// context-less player — the owner's "it just pauses the song" report),
+    /// advance manually from our own Up Next list / play history so the
+    /// buttons always do something. The extra 600 ms re-check guards against
+    /// double-skipping when Spotify is merely slow.
+    private func skip(forward: Bool) async {
+        let before = track?.id
+        await run { try await (forward ? $0.next() : $0.previous()) }
+        guard let before else { return }
+        if track?.id == before {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            await sample()
+        }
+        guard track?.id == before else { return }
+        if forward {
+            let list = upNextItems
+            if let idx = list.firstIndex(where: { $0.id == before }), idx + 1 < list.count {
+                playFromQueue(uri: list[idx + 1].uri)
+            }
+        } else if let prev = playHistory.popLast() {
+            suppressHistoryAppend = true
+            playFromQueue(uri: prev.uri)
+        }
+    }
 
     func play(uri: String) {
         Task { await run { try await $0.play(uri: uri) } }
     }
 
     /// Tap-to-play from the queue / Up Next panels.
-    /// v0.5.3 root-cause fix: a bare uris:[track] play REPLACES the player
-    /// context with a single track, and /me/player/next|previous then no-op
-    /// (200, nothing happens) — the "next/back stopped working" bug. If the
-    /// tapped track belongs to the playing context (playlist/album), play
-    /// with context+offset so the context survives. Tracks in the real
-    /// Spotify queue keep the bare-URI path: Spotify pops them from the
-    /// queue and the queue continuation still drives next/previous.
+    /// v0.5.6: context membership now WINS over queue membership. The
+    /// v0.5.3 assumption (bare-URI play pops the track from Spotify's queue
+    /// and the continuation survives) is false on the current queue shape —
+    /// bare-URI plays leave next/previous dead ("it just pauses"). Playing
+    /// an in-context track as context+offset keeps skip/rewind alive; a
+    /// leftover queue copy replaying later is the lesser evil.
     func playFromQueue(uri: String) {
-        // Review 7 minor 1: a track in the REAL queue takes the bare-URI
-        // pop path even when it also lives in the playlist — context+offset
-        // would leave the queued copy behind to play twice later.
-        if !queueItems.contains(where: { $0.uri == uri }),
-           !locallyQueued.contains(where: { $0.uri == uri }),
-           let ctx = context?.uri,
+        if let ctx = context?.uri,
            contextItemsURI == ctx,
            contextItems.contains(where: { $0.uri == uri }) {
             Task { await run { try await $0.play(contextURI: ctx, offsetTrackURI: uri) } }

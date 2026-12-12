@@ -131,8 +131,12 @@ struct VinylScreen: View {
         .background(
             (tintStore.tint ?? Color.black.opacity(0.001))
                 .ignoresSafeArea()
+                // Review #20 m3: the 0.5 s tint animation is scoped to the
+                // background view ONLY — as an ancestor modifier it could
+                // re-inject implicit animation into the turntable subtree
+                // (the desync class v0.5.6 removed).
+                .animation(.easeInOut(duration: 0.5), value: tintStore.tint)
         )
-        .animation(.easeInOut(duration: 0.5), value: tintStore.tint)
         .onChange(of: vm.track?.artworkURL) { newURL in
             tintStore.update(for: newURL, enabled: settings.tintEnabled)
         }
@@ -223,7 +227,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.5.5")
+                    LabeledContent("App", value: "Vinyl Player 0.5.6")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

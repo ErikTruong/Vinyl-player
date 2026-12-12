@@ -487,6 +487,38 @@ rotationEffect would orbit the disc — moved outside the rotation) → #16
 ship → #17 fix-first (code clean; docs gap only — this entry) → final two
 ships on the completed state. About 0.5.4→0.5.5.
 
+## 2026-12-12 — v0.5.6: owner round-2 report (needle still split, skip dead
+after queue/search plays, underglow, shelf more upright + closer)
+
+1. Needle/arm STILL separated on device (screenshot: headshell ~60px ahead
+of the arm tip, arm endpoint inside the stylus circle → mid-chord). v0.5.5's
+single-driver withAnimation proved insufficient: SwiftUI animates a Shape's
+animatableData and .position through different systems and they desync.
+v0.5.6 replaces implicit animation with MANUAL interpolation: shown is a
+pure function of the stage clock (animFrom/animTarget/animStart, 0.35 s
+linear), every frame recomputes arm path + headshell position + rotation
+from the same value — separation impossible. Sweeps only while playing
+(clock frozen when paused → changes snap, gap-free by construction). The
+outer .animation(value: hasSession) modifier was removed (it re-injected
+implicit animation into the manually driven values).
+2. Skip/rewind dead ("just pauses") after playing a song from the queue OR
+after add-to-queue from search: the bare-URI queue-pop assumption is false
+on the current queue shape. playFromQueue now puts CONTEXT MEMBERSHIP
+FIRST (context+offset whenever the track is in the live context, even if
+also in the queue). Plus a client-side fallback: if next/previous leaves
+the track unchanged (checked after run's sample, re-checked +600 ms), the
+app advances manually from upNextItems (forward) or playHistory (back,
+new: last-50 ring recorded in sample()).
+3. Underglow added: cover-tinted (TintStore, violet fallback) halo + bright
+sweep rotating with the record, masked to a ring outside the disc edge;
+gradients + mask only, no blur → cheap per frame.
+4. Shelf: covers stand more upright — cover angle 52°→35° (spine -55° keeps
+the 90° hinge), projection 0.62h→0.82h (ShelfGeometry.coverProj), visible
+gap 10→6 pt, hit area coverProj·h+3. Fly-out seat math (flyAngle,
+seatCenter) follows ShelfGeometry everywhere.
+5. Spinning animation confirmed good by owner (v0.5.5 fps fix holds).
+About 0.5.5→0.5.6. Review chain: see #20+.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

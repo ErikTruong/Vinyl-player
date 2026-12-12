@@ -10,7 +10,8 @@ import Foundation
 // a 16pt spine (vertical name, gradient from the artwork colours or a
 // stable hue hashed from the playlist id) + a square cover face rotated
 // 90° about its leading edge so it recedes, the whole sleeve rotated
-// -38° about the Y axis. CoreMotion roll (±14°, low-pass smoothed) is
+// -55° about the Y axis (v0.5.6: was -38°; cover now 35°, see ShelfGeometry).
+// CoreMotion roll (±14°, low-pass smoothed) is
 // added to the base angle of every sleeve so the shelf "leans" with the
 // phone, exactly like the mockup's --tilt slider.
 
@@ -174,17 +175,27 @@ struct SleeveCoverFace: View {
 
 // MARK: - Record sleeve
 
+/// v0.5.6: owner wanted the covers standing more upright ("more vertical")
+/// and closer together. Cover face angle from the screen plane drops
+/// 52° (mockup v17) → 35°; the spine keeps the 90° hinge (-55°). Wider
+/// projection (cos 35° ≈ 0.82 vs 0.62) is absorbed by a tighter gap.
+enum ShelfGeometry {
+    static let coverAngle: Double = 35
+    /// cos(35°) — projected cover width as a fraction of sleeve height.
+    static let coverProj: CGFloat = 0.82
+}
+
 /// Hit area covering the spine PLUS the projected cover face (which lives
-/// outside the 16pt layout frame). v0.5.5: shelf gap tightened to 0.62·h+10,
-/// so the hit area stops at 0.62·h+5 — just short of the next sleeve's spine
-/// — to keep a tightened shelf from stealing taps between neighbors.
+/// outside the 16pt layout frame). v0.5.6: shelf gap is coverProj·h+6, so
+/// the hit area stops at coverProj·h+3 — just short of the next sleeve's
+/// spine — to keep a tightened shelf from stealing taps between neighbors.
 struct SleeveHitShape: Shape {
     let spineW: CGFloat
     let height: CGFloat
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.addRect(CGRect(x: rect.minX, y: rect.minY,
-                         width: spineW + height * 0.62 + 5, height: rect.height))
+                         width: spineW + height * ShelfGeometry.coverProj + 3, height: rect.height))
         return p
     }
 }
@@ -206,21 +217,21 @@ struct RecordSleeve: View {
             // v0.5 review: SwiftUI FLATTENS nested rotation3DEffect (no
             // preserve-3d) — a 90°-rotated child inside a rotated parent
             // collapses to zero width. Each face therefore gets ONE rotation
-            // with additive angles (cover = 90 + (-38+tilt) = 52+tilt),
+            // with additive angles (cover = 90 + (-55+tilt) = 35+tilt),
             // which is geometrically identical to the mockup's CSS.
             ZStack(alignment: .leading) {
                 spine
-                    .rotation3DEffect(.degrees(-38 + tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
+                    .rotation3DEffect(.degrees(ShelfGeometry.coverAngle - 90 + tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
                 // Cover hinge sits on the spine's right edge; frame(width: 0)
                 // keeps the rotated face out of the layout footprint.
                 SleeveCoverFace(playlist: playlist, side: height)
-                    .rotation3DEffect(.degrees(52 + tilt), axis: (x: 0, y: 1, z: 0),
+                    .rotation3DEffect(.degrees(ShelfGeometry.coverAngle + tilt), axis: (x: 0, y: 1, z: 0),
                                       anchor: .leading, perspective: 0.28)
                     .frame(width: 0, height: height, alignment: .leading)
                     .offset(x: spineW)
             }
             .frame(width: spineW, height: height)
-            // Review: the visible projected cover (spine + ~0.62·height) must
+            // Review: the visible projected cover (spine + ~0.82·height) must
             // be tappable, not just the 16pt spine.
             .contentShape(SleeveHitShape(spineW: spineW, height: height))
         }
@@ -299,7 +310,7 @@ struct SleeveDetailOverlay: View {
     @State private var targetCenter: CGPoint = .zero
     @State private var flyAngle: Double
     /// Tilt captured at open — close() must return to the shelf cover's
-    /// angle (52+tilt), not a fixed angle (review m5: tiny snap when the
+    /// angle (coverAngle+tilt), not a fixed angle (review m5: tiny snap when the
     /// phone is tilted).
     private let tiltAtOpen: Double
     @State private var discVisible = false
@@ -315,13 +326,13 @@ struct SleeveDetailOverlay: View {
     private var seatScale: CGFloat { max(sourceFrame.height, 1) / targetSide }
 
     /// Review pass 2 (minor 1): the visible cover face is hinged at the
-    /// spine's RIGHT edge and projects ~0.62·h to the right (cos 52°), so
+    /// spine's RIGHT edge and projects ~0.82·h to the right (cos 35°), so
     /// its visual center — not the spine's center — is where the flying
     /// sleeve must seat, or the flight pops ~80–113pt left.
     /// v0.5.2 (review 3, M2): half-projection depends on tilt —
-    /// 0.5·h·cos(52+tilt) ≈ 0.20–0.39·h across ±14°, so use the live angle.
+    /// 0.5·h·cos(35+tilt) ≈ 0.33–0.47·h across ±14°, so use the live angle.
     private var seatCenter: CGPoint {
-        let half = 0.5 * sourceFrame.height * cos((52 + tiltAtOpen) * .pi / 180)
+        let half = 0.5 * sourceFrame.height * cos((ShelfGeometry.coverAngle + tiltAtOpen) * .pi / 180)
         return CGPoint(x: sourceFrame.maxX + half, y: sourceFrame.midY)
     }
 
@@ -336,7 +347,7 @@ struct SleeveDetailOverlay: View {
         // v0.5.2 (review 3, M1): seat at the SHELF COVER's angle (52+tilt),
         // not the spine's (-38+tilt) — the flying face is the cover face, and
         // -38 leaned it opposite the shelf (0.79h vs 0.62h projection).
-        _flyAngle = State(initialValue: 52 + tilt)
+        _flyAngle = State(initialValue: ShelfGeometry.coverAngle + tilt)
         self.tiltAtOpen = tilt
     }
 
@@ -411,7 +422,7 @@ struct SleeveDetailOverlay: View {
             flyScale = seatScale
             flyOffset = CGSize(width: seatCenter.x - target.midX,
                                height: seatCenter.y - target.midY)
-            flyAngle = 52 + tiltAtOpen
+            flyAngle = ShelfGeometry.coverAngle + tiltAtOpen
         }
         DispatchQueue.main.async {
             // Phase 1: fly to center, rotate flat.
@@ -462,7 +473,7 @@ struct SleeveDetailOverlay: View {
             let c = self.targetCenter
             withAnimation(.easeIn(duration: self.flyDuration)) {
                 self.dimmed = false
-                self.flyAngle = 52 + self.tiltAtOpen
+                self.flyAngle = ShelfGeometry.coverAngle + self.tiltAtOpen
                 self.flyScale = self.seatScale
                 self.flyOffset = CGSize(width: self.seatCenter.x - c.x,
                                         height: self.seatCenter.y - c.y)

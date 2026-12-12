@@ -186,15 +186,31 @@ struct Tonearm: View {
     let radius: CGFloat      // record radius
     let position: ArmPosition
     var needle: NeedleStyle = NeedleStyle.lookup(NeedleStyle.standardKey)
-    /// false = apply position changes instantly (scrub drag).
+    /// false = apply position changes instantly (scrub drag, or any change
+    /// while paused — the frame clock is frozen then, so a sweep could not
+    /// be interpolated; snapping is gap-free by construction).
     var animate: Bool = true
+    /// The stage frame clock — `shown` is a pure function of this, so the
+    /// arm path and headshell can never disagree.
+    let now: Date
 
-    /// v0.5.5 needle-lag fix: ONE animated driver. Arm path, headshell
-    /// position and headshell rotation are all derived from `shown`, so they
-    /// move in lockstep. Previously the shape's animatableData, .position and
-    /// .rotationEffect were animated as independent modifiers and the head
-    /// visibly lagged the arm after a seek.
-    @State private var shown: Double = -1   // animated fraction; -1 = parked
+    /// v0.5.6 needle-lag fix (2nd attempt): MANUAL interpolation. SwiftUI
+    /// implicit animation desyncs a Shape's animatableData from .position
+    /// (different animation systems — the headshell kept arriving before the
+    /// arm tip, ~60px apart in the owner's screenshot). `shown` is now a
+    /// pure function of the stage clock: arm path, headshell position AND
+    /// rotation are computed from that one value in the same frame, so they
+    /// cannot separate. Sweeps only run while playing (the clock that drives
+    /// them is frozen when paused — changes snap instead, gap-free).
+    @State private var animFrom: Double = -1     // fraction at sweep start
+    @State private var animTarget: Double = -1   // fraction at sweep end
+    @State private var animStart = Date.distantPast
+    private let animDuration = 0.35
+
+    private func shownAt(_ date: Date) -> Double {
+        let t = min(max(date.timeIntervalSince(animStart) / animDuration, 0), 1)
+        return animFrom + (animTarget - animFrom) * t
+    }
 
     private var geo: ArmGeometry { ArmGeometry(center: center, radius: radius) }
 
@@ -203,7 +219,7 @@ struct Tonearm: View {
     /// park↔play transitions glide instead of teleporting (review #14 M1).
     /// shown = -1 reproduces geo.psi(for: nil) exactly; 0...1 matches the
     /// in-play sweep.
-    private var psi: Double {
+    private func psi(for shown: Double) -> Double {
         let b = shown >= 0
             ? geo.beta0 + (geo.beta1 - geo.beta0) * shown
             : geo.beta0 - 0.22 * shown
@@ -213,24 +229,39 @@ struct Tonearm: View {
     private func sync(initial: Bool = false) {
         let target: Double
         if case .at(let f) = position { target = f } else { target = -1 }
+        // v0.5.6 review #21 M1: while playing, position.fraction drifts every
+        // frame (playback progress). Retargeting on every drift tick would
+        // restart the sweep each frame → exponential chase + 60/s state
+        // churn. Drift below 0.002 of the sweep just EXTENDS the in-flight
+        // sweep's target (no restart); real jumps (seek, park, unpark) always
+        // retarget from the current presentation.
+        if !initial, animate, abs(target - animTarget) < 0.002,
+           animStart.addingTimeInterval(animDuration) > Date() {
+            animTarget = target
+            return
+        }
         if initial || !animate {
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { shown = target }
+            animFrom = target; animTarget = target
+            animStart = Date.distantPast
         } else {
-            withAnimation(.linear(duration: 0.35)) { shown = target }
+            animFrom = shownAt(Date())   // retarget from current presentation
+            animTarget = target
+            animStart = Date()
         }
     }
 
     var body: some View {
+        let shown = shownAt(now)
         let g = geo
         let p = g.pivot
-        let s = g.stylus(atPsi: psi)
+        let psiNow = psi(for: shown)
+        let s = g.stylus(atPsi: psiNow)
         // quadratic bow for S-curve needles (mockup drawArm: control = mid + normal·len·curve)
         let dx = s.x - p.x
         let dy = s.y - p.y
         let q = CGPoint(x: (p.x + s.x) / 2 - dy * CGFloat(needle.curve),
                         y: (p.y + s.y) / 2 + dx * CGFloat(needle.curve))
-        let headAngle = needle.curve != 0 ? atan2(Double(s.y - q.y), Double(s.x - q.x)) : psi
+        let headAngle = needle.curve != 0 ? atan2(Double(s.y - q.y), Double(s.x - q.x)) : psiNow
 
         ZStack {
             // arm (straight or bowed by needle style)
@@ -313,6 +344,7 @@ struct Tonearm: View {
 struct VinylStage: View {
     @ObservedObject var vm: PlayerViewModel
     @ObservedObject var settings: SettingsStore = .shared
+    @ObservedObject private var tintStore = TintStore.shared
     let now: Date
 
     var body: some View {
@@ -324,6 +356,13 @@ struct VinylStage: View {
             let armPos: ArmPosition = vm.hasSession ? .at(Double(min(max(fraction, 0), 1))) : .parked
 
             ZStack {
+                // v0.5.6: cover-tinted underglow — a static soft halo plus a
+                // bright sweep that rotates with the record, masked to a ring
+                // so only the rim glow shows (gradients + mask, no blur:
+                // cheap per frame). Sits UNDER the record.
+                underglow(diameter: R * 2, angle: vm.spinAngle(at: now))
+                    .position(center)
+
                 VinylRecord(diameter: R * 2,
                             angle: vm.spinAngle(at: now),
                             artworkURL: vm.track?.artworkURL,
@@ -331,10 +370,11 @@ struct VinylStage: View {
                     .position(center)
 
                 Tonearm(center: center, radius: R, position: armPos,
-                        needle: settings.needle, animate: !vm.scrubbing)
+                        needle: settings.needle,
+                        animate: !vm.scrubbing && vm.isPlaying,
+                        now: now)
                     .gesture(scrub(center: center, radius: R))
             }
-            .animation(.easeInOut(duration: 0.9), value: vm.hasSession)
             .overlay(alignment: .top) {
                 if vm.scrubbing, let ms = vm.scrubPreviewMs {
                     Text(mmss(ms))
@@ -345,6 +385,39 @@ struct VinylStage: View {
                 }
             }
         }
+    }
+
+    /// Underglow ring: peaks just outside the record's edge (the opaque disc
+    /// hides the inner part anyway). Violet fallback when no cover tint yet.
+    private func underglow(diameter: CGFloat, angle: Double) -> some View {
+        let glow = tintStore.tint ?? Color(hex: 0x8A2BE2)
+        let s = diameter * 1.30
+        return ZStack {
+            Circle().fill(RadialGradient(
+                stops: [.init(color: glow.opacity(0.0), location: 0.74),
+                        .init(color: glow.opacity(0.40), location: 0.87),
+                        .init(color: glow.opacity(0.0), location: 1.0)],
+                center: .center, startRadius: 0, endRadius: s / 2))
+            Circle().fill(AngularGradient(
+                gradient: Gradient(colors: [glow.opacity(0.0), glow.opacity(0.85),
+                                            glow.opacity(0.0), glow.opacity(0.40),
+                                            glow.opacity(0.0)]),
+                center: .center))
+                .rotationEffect(.degrees(angle))
+                // Review #22 B1: View.mask's value overload requires Shape;
+                // RadialGradient is a ShapeStyle/View → must use the closure
+                // form (iOS 15+).
+                .mask {
+                    RadialGradient(
+                        stops: [.init(color: .black.opacity(0), location: 0.76),
+                                .init(color: .black, location: 0.88),
+                                .init(color: .black.opacity(0), location: 1.0)],
+                        center: .center, startRadius: 0, endRadius: s / 2)
+                }
+        }
+        .frame(width: s, height: s)
+        .blendMode(.screen)
+        .allowsHitTesting(false)
     }
 
     private func scrub(center: CGPoint, radius R: CGFloat) -> some Gesture {
