@@ -16,7 +16,7 @@ import CoreImage.CIFilterBuiltins
 // MARK: - Gyro tilt
 
 /// Shared device-roll tilt for all sleeves. Low-pass filtered
-/// (x = 0.15·new + 0.85·old) and clamped to ±14°. No Info.plist
+/// (x = 0.08·new + 0.92·old, v0.5.1) and clamped to ±14°. No Info.plist
 /// permission is required for device motion (that's motion & fitness).
 final class GyroTiltModel: ObservableObject {
     @Published private(set) var tilt: Double = 0
@@ -300,7 +300,12 @@ struct SleeveDetailOverlay: View {
     @State private var showButtons = false
     @State private var spinAngle: Double = 0
 
-    private var sourceW: CGFloat { max(sourceFrame.width, 150) }
+    /// Reviewer M1: sourceFrame is the SPINE's layout frame (16pt wide),
+    /// so the seat size must be driven by HEIGHT — the cover face is a
+    /// sleeveH×sleeveH square, and a uniform scale of height/targetSide
+    /// seats it at exactly that square. (Width-based scale seated a
+    /// constant 150×150 → visible pop at both ends of the flight.)
+    private var seatScale: CGFloat { max(sourceFrame.height, 1) / targetSide }
 
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
          onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
@@ -309,7 +314,7 @@ struct SleeveDetailOverlay: View {
         self.targetSide = targetSide
         self.onPlay = onPlay
         self.onFinished = onFinished
-        _flyScale = State(initialValue: 1)
+        _flyScale = State(initialValue: max(sourceFrame.height, 1) / targetSide)
         _flyAngle = State(initialValue: -38 + tilt)
         self.tiltAtOpen = tilt
     }
@@ -376,14 +381,11 @@ struct SleeveDetailOverlay: View {
     }
 
     private func start(target: CGRect, discSide: CGFloat) {
-        self.targetCenter = CGPoint(x: target.midX, y: target.midY)
-        // Seat the sleeve at the tapped shelf spot INSTANTLY (transform only),
-        // then animate to center on the next frame. disablesAnimations keeps
-        // the tap's withAnimation transaction from animating this placement.
         var seat = Transaction()
         seat.disablesAnimations = true
         withTransaction(seat) {
-            flyScale = sourceW / targetSide
+            self.targetCenter = CGPoint(x: target.midX, y: target.midY)
+            flyScale = seatScale
             flyOffset = CGSize(width: sourceFrame.midX - target.midX,
                                height: sourceFrame.midY - target.midY)
             flyAngle = -38 + tiltAtOpen
@@ -435,7 +437,7 @@ struct SleeveDetailOverlay: View {
             withAnimation(.easeIn(duration: self.flyDuration)) {
                 self.dimmed = false
                 self.flyAngle = -38 + self.tiltAtOpen
-                self.flyScale = self.sourceW / self.targetSide
+                self.flyScale = self.seatScale
                 self.flyOffset = CGSize(width: self.sourceFrame.midX - c.x,
                                         height: self.sourceFrame.midY - c.y)
             }
