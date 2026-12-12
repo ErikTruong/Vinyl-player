@@ -98,23 +98,53 @@ struct SpotifyService {
     }
 
     /// Feb-2026 API migration: /playlists/{id}/tracks is gone for dev-mode
-    /// apps (403). The replacement is /items, where each entry wraps the track
-    /// under `item` (was `track`). Only works for playlists the user owns or
-    /// collaborates on — Spotify's own words, no workaround exists.
+    /// apps (403). The replacement is /items, where each entry wraps the
+    /// track under `item` (was `track`). Only works for playlists the user
+    /// owns or collaborates on — Spotify's own words, no workaround exists.
+    /// v0.5.4: paginates past the 100-track page cap so long playlists are
+    /// fully in contextItems (playFromQueue's context+offset path covers
+    /// every track, not just the first 100).
     func playlistItems(_ playlistID: String) async throws -> [Track] {
-        guard let data = try await requestData(
-            .GET, "/playlists/\(playlistID)/items", query: ["limit": "100"])
-        else { return [] }
-        return SpotifyJSON.items(PlaylistItem.self, from: data).compactMap(\.track)
+        try await pagedTracks("/playlists/\(playlistID)/items", pageSize: 100) { obj in
+            SpotifyJSON.items(PlaylistItem.self, in: obj).compactMap(\.track)
+        }
     }
 
     /// GET /albums/{id}/tracks — simplified track objects (no nested album);
-    /// Track's lenient decoder fills the gaps.
+    /// Track's lenient decoder fills the gaps. Album pages cap at 50.
     func albumItems(_ albumID: String) async throws -> [Track] {
-        guard let data = try await requestData(
-            .GET, "/albums/\(albumID)/tracks", query: ["limit": "100"])
-        else { return [] }
-        return SpotifyJSON.items(Track.self, from: data)
+        try await pagedTracks("/albums/\(albumID)/tracks", pageSize: 50) { obj in
+            SpotifyJSON.items(Track.self, in: obj)
+        }
+    }
+
+    /// Walk a Spotify paging envelope to the end. Continuation prefers
+    /// `has_more`, falls back to `next != null`, and stops on an empty page
+    /// (loop-guard). Hard cap 100 pages — Spotify's playlist ceiling is
+    /// 10 000 tracks.
+    private func pagedTracks(_ path: String, pageSize: Int,
+                             decode: ([String: Any]) -> [Track]) async throws -> [Track] {
+        var out: [Track] = []
+        var offset = 0
+        for _ in 0..<100 {
+            guard let data = try await requestData(.GET, path, query: [
+                "limit": String(pageSize), "offset": String(offset)
+            ]) else { break }
+            let obj = SpotifyJSON.object(from: data)
+            let page = decode(obj)
+            out += page
+            let hasMore: Bool
+            if let hm = obj["has_more"] as? Bool { hasMore = hm }
+            else { hasMore = (obj["next"] is String) }
+            // Review 11 minor 1: loop on the RAW page size, not the decoded
+            // one — the decode closure can filter every entry of a page
+            // (local-file rows, decode failures) while has_more is still
+            // true, and the server advances offsets by raw items anyway.
+            let rawCount = (obj["items"] as? [Any])?.count ?? 0
+            if !hasMore || rawCount == 0 { return out }
+            offset += pageSize
+        }
+        return out
     }
 
     /// POST /playlists/{id}/items (Feb-2026 migration; old /tracks 403s).

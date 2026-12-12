@@ -439,6 +439,21 @@ contextItemsURI guard), final 2 consecutive ships BEFORE any push.
 Follow-ups queued: playlist pagination >100 tracks (coverage),
 pendingQueueAdds replay-after-park cleanup.
 
+## 2026-12-11 — v0.5.4: full context-track pagination
+
+Closes the v0.5.3 follow-up: contextItems was a single limit=100 page, so
+taps on track #101+ of a long playlist still took the bare-URI path and
+could still kill next/previous. New SpotifyService.pagedTracks walks the
+paging envelope to the end (playlists 100/page, albums 50/page, has_more
+wins over next, loop guard counts RAW items — a decode-filtered page must
+not stop the walk — hard cap 100 pages = Spotify's 10k ceiling). About
+bumped 0.5.2→0.5.4 (v0.5.3 shipped without a bump). Review chain #11 →
+#12→#13: #11 caught the filtered-vs-raw loop-guard flaw (fixed), final two
+ships on the identical state. Follow-ups queued: Task.isCancelled check in
+pagedTracks (SearchView pop wastes pages), deep-walk poll-loop stall,
+429 backoff for context fetches, myPlaylists >50 pagination,
+pendingQueueAdds replay-after-park cleanup.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
