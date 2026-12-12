@@ -621,3 +621,15 @@ Review #31 (fix-first) applied: contextPlay's smart re-apply failure now
 also clears shuffleSmart (icon must match the "playing plain shuffle"
 message — sample() can never correct smart while shuffle stays on), and
 the re-apply is gated on shuffle && shuffleSmart as insurance.
+
+## 2026-12-12 — v0.5.9 declared BASELINE
+
+Owner confirmed on device (iPhone Duo, iOS 27.3): "all of the
+functionality are working as intended. Lets set this as the new baseline
+for the app for now." Tagged v0.5.9 (annotated, commit 8b274c4, CI run
+48958798678 green). This is the reference point for all future changes:
+spinning vinyl + tonearm, drag-to-seek, shelf fly-out (tap anywhere on
+cover), queue add/back-navigation via history, continuation watchdog
+(ends + resets auto-advance), three-state shuffle (off / shuffle /
+smart), seeded shuffled Up Next display, underglow. Any regression
+against this behavior is a bug, not a preference.
