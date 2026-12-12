@@ -147,8 +147,10 @@ struct VinylScreen: View {
     private var stageColumn: some View {
         VStack(spacing: 8) {
             // v0.5.1: 60 fps spin (was 30) — 30 fps reads as stutter next to
-            // the now-smooth shelf animations.
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
+            // the now-smooth shelf animations. v0.5.2 (review 3, M3): pause
+            // the clock when idle — arm/record are static and the scrub
+            // preview is gesture-driven, so nothing visually regresses.
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !vm.isPlaying)) { tl in
                 VinylStage(vm: vm, now: tl.date)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -221,7 +223,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.3")
+                    LabeledContent("App", value: "Vinyl Player 0.5.2")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

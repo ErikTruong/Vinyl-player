@@ -2,6 +2,7 @@ import SwiftUI
 import CoreMotion
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import Foundation
 
 // MARK: - v0.5 record-sleeve shelf (mockup-v21)
 //
@@ -46,6 +47,9 @@ final class GyroTiltModel: ObservableObject {
 
     func stop() {
         manager.stopDeviceMotionUpdates()
+        // v0.5.2 (review 3, M4): reset the filter too, or the next start()
+        // re-leans from the stale value over ~1 s.
+        smoothed = 0
         // Nit 4: glide back to level instead of snapping when the tab hides.
         withAnimation(.linear(duration: 0.3)) { tilt = 0 }
     }
@@ -312,9 +316,11 @@ struct SleeveDetailOverlay: View {
     /// spine's RIGHT edge and projects ~0.62·h to the right (cos 52°), so
     /// its visual center — not the spine's center — is where the flying
     /// sleeve must seat, or the flight pops ~80–113pt left.
+    /// v0.5.2 (review 3, M2): half-projection depends on tilt —
+    /// 0.5·h·cos(52+tilt) ≈ 0.20–0.39·h across ±14°, so use the live angle.
     private var seatCenter: CGPoint {
-        CGPoint(x: sourceFrame.maxX + 0.31 * sourceFrame.height,
-                y: sourceFrame.midY)
+        let half = 0.5 * sourceFrame.height * cos((52 + tiltAtOpen) * .pi / 180)
+        return CGPoint(x: sourceFrame.maxX + half, y: sourceFrame.midY)
     }
 
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
@@ -325,7 +331,10 @@ struct SleeveDetailOverlay: View {
         self.onPlay = onPlay
         self.onFinished = onFinished
         _flyScale = State(initialValue: max(sourceFrame.height, 1) / targetSide)
-        _flyAngle = State(initialValue: -38 + tilt)
+        // v0.5.2 (review 3, M1): seat at the SHELF COVER's angle (52+tilt),
+        // not the spine's (-38+tilt) — the flying face is the cover face, and
+        // -38 leaned it opposite the shelf (0.79h vs 0.62h projection).
+        _flyAngle = State(initialValue: 52 + tilt)
         self.tiltAtOpen = tilt
     }
 
@@ -400,7 +409,7 @@ struct SleeveDetailOverlay: View {
             flyScale = seatScale
             flyOffset = CGSize(width: seatCenter.x - target.midX,
                                height: seatCenter.y - target.midY)
-            flyAngle = -38 + tiltAtOpen
+            flyAngle = 52 + tiltAtOpen
         }
         DispatchQueue.main.async {
             // Phase 1: fly to center, rotate flat.
@@ -431,7 +440,10 @@ struct SleeveDetailOverlay: View {
     private func play() {
         guard phase == .ready else { return }
         phase = .closing
-        withAnimation(.linear(duration: 1.1)) { spinAngle += 330 }
+        // v0.5.2 (review 4, nit 1): spin must finish before dismissNow lands
+        // (0.5 s + 0.3 s), and hide the buttons so the last beat is clean.
+        withAnimation(.easeOut(duration: 0.45)) { spinAngle += 200 }
+        withAnimation(.easeOut(duration: 0.2)) { showButtons = false }
         onPlay()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.dismissNow() }
     }
@@ -448,7 +460,7 @@ struct SleeveDetailOverlay: View {
             let c = self.targetCenter
             withAnimation(.easeIn(duration: self.flyDuration)) {
                 self.dimmed = false
-                self.flyAngle = -38 + self.tiltAtOpen
+                self.flyAngle = 52 + self.tiltAtOpen
                 self.flyScale = self.seatScale
                 self.flyOffset = CGSize(width: self.seatCenter.x - c.x,
                                         height: self.seatCenter.y - c.y)
