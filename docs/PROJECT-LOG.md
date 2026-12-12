@@ -544,6 +544,29 @@ halo now 1.7·diameter with a smooth 4-stop decay (no hard ring peak) and a
 wider, softer rotating sweep.
 About 0.5.7. Review chain: see #25+.
 
+## 2026-12-12 — v0.5.8: owner round-4 (shuffle display, stuck-on-end with
+artless queue rows, shelf tap target)
+
+1. "Shuffle toggle does not shuffle the queue": Up Next fell back to
+playlist ORDER whenever Spotify's queue endpoint is empty, so toggling
+shuffle changed nothing visible. With shuffle ON and no queue data, Up
+Next now shows a STABLE seeded shuffle (splitmix64 SeededRNG, seeded by
+context URI + current track — no per-sample jitter) and the forward-skip
+fallback consumes that same list, so buttons and UI agree.
+2. Same-two-songs / stuck-on-end with artless queue rows (context-less
+bare-URI plays): the v0.5.7 watchdog only caught "paused near the end" —
+Spotify RESETS progress_ms to ~0 when a context-less track finishes.
+Watchdog now also treats "stopped at <1 s within 10 s of playing" as
+ended and advances.
+3. Shelf: only the spine/name responded to taps — contentShape cannot
+extend a Button's hit area beyond its frame, so the 16pt-frame +
+SleeveHitShape trick never made the projected cover tappable. The sleeve
+frame IS the visual footprint now (ShelfGeometry.hitWidth = spine +
+0.82h + 3), spacing shrank to 3pt (same pitch), SleeveHitShape deleted,
+seatCenter hinge switched to minX + spineW (fallback 16pt frame yields
+the identical seat).
+About 0.5.8. Review chain: see #27+.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

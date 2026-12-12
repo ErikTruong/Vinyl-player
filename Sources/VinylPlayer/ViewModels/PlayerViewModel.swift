@@ -56,6 +56,15 @@ final class PlayerViewModel: ObservableObject {
     /// that plays after finishing"). We watch for it and skip ourselves.
     private var endedWatchStart: Date?
     private var endedHandledFor: String?
+    /// v0.5.8: when playback was last live — a stop at ~0:00 right after
+    /// playing means the track ENDED with its progress reset (context-less
+    /// players report progress_ms ≈ 0 at the end, owner's "stuck on that
+    /// song, play restarts it" case).
+    private var lastWasPlayingAt = Date.distantPast
+    /// v0.5.8 review #27 F2: last progress seen while playback was live —
+    /// a TRUE end-reset passes through the end region while playing; a
+    /// pause-at-0:00 never does. Discriminates the two for endedByReset.
+    private var lastProgressWhilePlaying = 0
     private var lastQueueFetch = Date.distantPast
     private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
@@ -112,7 +121,21 @@ final class PlayerViewModel: ObservableObject {
         let pendingIDs = Set(pending.map(\.id))
         var out: [Track] = []
         if let t = track { out.append(t) }
-        let rest = rotateToCurrent(upNextSource).filter { $0.id != curID }
+        var rest: [Track]
+        // v0.5.8: with shuffle ON and no real queue data, showing playlist
+        // order is a lie (owner: "shuffle toggle does not shuffle the queue").
+        // Show a STABLE seeded shuffle of the WHOLE context instead — not
+        // just the suffix after the current track (review #27 F3: under
+        // shuffle, earlier tracks are legitimate next candidates). Same
+        // order every redraw; re-seeds when the song changes. The
+        // forward-skip fallback consumes THIS list, so buttons and UI agree.
+        if shuffle, queueItems.isEmpty, let seed = context?.uri {
+            rest = upNextSource.filter { $0.id != curID }
+            var rng = SeededRNG(seed: seed + ":" + (curID ?? ""))
+            rest.shuffle(using: &rng)
+        } else {
+            rest = rotateToCurrent(upNextSource).filter { $0.id != curID }
+        }
         out.append(contentsOf: pending)
         out.append(contentsOf: rest.filter { !pendingIDs.contains($0.id) })
         return out
@@ -196,8 +219,19 @@ final class PlayerViewModel: ObservableObject {
             // 1.5 s of its end) and did not advance within 3 s gets advanced
             // manually — a context-less player (bare-URI plays) sits at the
             // end forever and "play" just replays the same song (owner report).
+            // v0.5.8: also treat "stopped at ~0:00 within 10 s of playing" as
+            // ended — Spotify resets progress_ms to 0 when a context-less
+            // track finishes.
+            if isPlaying {
+                lastWasPlayingAt = Date()
+                lastProgressWhilePlaying = progressMs
+            }
+            let endedByPosition = progressMs >= durationMs - 1500
+            let endedByReset = progressMs < 1000
+                && Date().timeIntervalSince(lastWasPlayingAt) < 10
+                && lastProgressWhilePlaying >= durationMs - 3000
             if !hasSession || isPlaying || scrubbing || track == nil
-                || durationMs <= 3000 || progressMs < durationMs - 1500 {
+                || durationMs <= 3000 || !(endedByPosition || endedByReset) {
                 endedWatchStart = nil
                 if isPlaying { endedHandledFor = nil }
             } else if let id = track?.id, id != endedHandledFor {
@@ -539,5 +573,25 @@ final class PlayerViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: sampleDelay)
             await sample()
         }
+    }
+}
+
+/// v0.5.8: splitmix64 — deterministic RNG so the shuffled Up Next view is
+/// STABLE across samples and redraws (Array.shuffled() would re-scramble
+/// every second with the poll). Seeded from context URI + current track id,
+/// so the order visibly changes when the song changes but never jitters.
+struct SeededRNG: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: String) {
+        var h: UInt64 = 0xcbf29ce484222325   // FNV-1a
+        for b in seed.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        state = h
+    }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
     }
 }

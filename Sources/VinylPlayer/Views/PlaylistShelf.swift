@@ -183,20 +183,13 @@ enum ShelfGeometry {
     static let coverAngle: Double = 35
     /// cos(35°) — projected cover width as a fraction of sleeve height.
     static let coverProj: CGFloat = 0.82
-}
-
-/// Hit area covering the spine PLUS the projected cover face (which lives
-/// outside the 16pt layout frame). v0.5.6: shelf gap is coverProj·h+6, so
-/// the hit area stops at coverProj·h+3 — just short of the next sleeve's
-/// spine — to keep a tightened shelf from stealing taps between neighbors.
-struct SleeveHitShape: Shape {
-    let spineW: CGFloat
-    let height: CGFloat
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.addRect(CGRect(x: rect.minX, y: rect.minY,
-                         width: spineW + height * ShelfGeometry.coverProj + 3, height: rect.height))
-        return p
+    /// Spine strip width — also the hinge x for the fly-out seat math.
+    static let spineW: CGFloat = 16
+    /// Full tappable width: spine + projected cover + 3pt margin. v0.5.8:
+    /// this is now the LAYOUT frame (owner: only the name/spine responded —
+    /// contentShape cannot extend a Button's hit area beyond its frame).
+    static func hitWidth(height: CGFloat) -> CGFloat {
+        spineW + height * coverProj + 3
     }
 }
 
@@ -210,7 +203,7 @@ struct RecordSleeve: View {
 
     @ObservedObject private var palettes = SleevePaletteStore.shared
 
-    private let spineW: CGFloat = 16
+    private let spineW: CGFloat = ShelfGeometry.spineW
 
     var body: some View {
         Button(action: onTap) {
@@ -230,10 +223,15 @@ struct RecordSleeve: View {
                     .frame(width: 0, height: height, alignment: .leading)
                     .offset(x: spineW)
             }
-            .frame(width: spineW, height: height)
-            // Review: the visible projected cover (spine + ~0.82·height) must
-            // be tappable, not just the 16pt spine.
-            .contentShape(SleeveHitShape(spineW: spineW, height: height))
+            // v0.5.8: the frame IS the visual footprint (spine + projected
+            // cover) so the WHOLE cover is tappable, not just the spine —
+            // contentShape cannot extend a Button's hit area beyond its
+            // frame, so the old 16pt frame + SleeveHitShape trick only ever
+            // made the spine strip respond (owner report). Shelf spacing
+            // shrank to 3pt to match (PlaylistsView).
+            .frame(width: ShelfGeometry.hitWidth(height: height), height: height,
+                   alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(SleevePressStyle())
         .contextMenu {
@@ -331,9 +329,12 @@ struct SleeveDetailOverlay: View {
     /// sleeve must seat, or the flight pops ~80–113pt left.
     /// v0.5.2 (review 3, M2): half-projection depends on tilt —
     /// 0.5·h·cos(35+tilt) ≈ 0.33–0.47·h across ±14°, so use the live angle.
+    /// v0.5.8: sourceFrame is now the FULL hit frame (spine + projection +
+    /// 3pt) — the hinge is at minX + spineW, and the cover's visual center
+    /// sits half a projection right of that hinge.
     private var seatCenter: CGPoint {
         let half = 0.5 * sourceFrame.height * cos((ShelfGeometry.coverAngle + tiltAtOpen) * .pi / 180)
-        return CGPoint(x: sourceFrame.maxX + half, y: sourceFrame.midY)
+        return CGPoint(x: sourceFrame.minX + ShelfGeometry.spineW + half, y: sourceFrame.midY)
     }
 
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
