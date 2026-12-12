@@ -163,20 +163,6 @@ final class PlayerViewModel: ObservableObject {
         return Array(items[idx...])
     }
 
-    /// v0.6.0: push track/playback state to the Home Screen widget — only
-    /// when something visible changed (writing + reloading every second
-    /// would churn WidgetKit).
-    private var lastWidgetSig = ""
-    private func publishWidgetStateIfNeeded() {
-        let sig = "\((track?.id) ?? "none")|\(isPlaying)|\(hasSession)"
-        guard sig != lastWidgetSig else { return }
-        lastWidgetSig = sig
-        WidgetBridge.publish(WidgetState(
-            title: track?.name, artist: track?.artistNames,
-            artworkURL: track?.artworkURL, isPlaying: isPlaying,
-            hasSession: hasSession, updatedAt: Date()))
-    }
-
     // MARK: - Lifecycle
 
     func startPolling() {
@@ -247,7 +233,6 @@ final class PlayerViewModel: ObservableObject {
                 spinBaseAngle = angleNow
                 spinBaseDate = Date()
             }
-            publishWidgetStateIfNeeded()
             // v0.5.7 continuation watchdog: a track that ENDED (paused within
             // 1.5 s of its end) and did not advance within 3 s gets advanced
             // manually — a context-less player (bare-URI plays) sits at the
