@@ -39,6 +39,10 @@ final class PlayerViewModel: ObservableObject {
     private var lastLiveSession = Date.distantPast   // last non-204 /me/player
     private var lastContextFetch: String?    // context URI we last pulled tracks for
     private var lastContextFetchAt = Date.distantPast
+    /// The context URI the current `contextItems` actually belong to
+    /// (review 8 minor 1) — guards playFromQueue against pairing a new
+    /// context with a stale track list after a switch to mix/radio.
+    private var contextItemsURI: String?
     private var statusSetAt = Date.distantPast
     private let auth = AuthManager.shared
 
@@ -152,6 +156,7 @@ final class PlayerViewModel: ObservableObject {
                 queueItems = []
                 context = nil
                 contextItems = []
+                contextItemsURI = nil
                 lastContextFetch = nil
                 locallyQueued = []
                 pendingQueueAdds = []
@@ -224,6 +229,7 @@ final class PlayerViewModel: ObservableObject {
                 : try await svc.albumItems(id)
             guard !Task.isCancelled else { return }
             contextItems = items
+            contextItemsURI = ctx.uri
         } catch {
             // transient — the 30 s gate above allows a retry later
         }
@@ -301,7 +307,27 @@ final class PlayerViewModel: ObservableObject {
     }
 
     /// Tap-to-play from the queue / Up Next panels.
-    func playFromQueue(uri: String) { play(uri: uri) }
+    /// v0.5.3 root-cause fix: a bare uris:[track] play REPLACES the player
+    /// context with a single track, and /me/player/next|previous then no-op
+    /// (200, nothing happens) — the "next/back stopped working" bug. If the
+    /// tapped track belongs to the playing context (playlist/album), play
+    /// with context+offset so the context survives. Tracks in the real
+    /// Spotify queue keep the bare-URI path: Spotify pops them from the
+    /// queue and the queue continuation still drives next/previous.
+    func playFromQueue(uri: String) {
+        // Review 7 minor 1: a track in the REAL queue takes the bare-URI
+        // pop path even when it also lives in the playlist — context+offset
+        // would leave the queued copy behind to play twice later.
+        if !queueItems.contains(where: { $0.uri == uri }),
+           !locallyQueued.contains(where: { $0.uri == uri }),
+           let ctx = context?.uri,
+           contextItemsURI == ctx,
+           contextItems.contains(where: { $0.uri == uri }) {
+            Task { await run { try await $0.play(contextURI: ctx, offsetTrackURI: uri) } }
+        } else {
+            play(uri: uri)
+        }
+    }
 
     /// POST /me/player/queue — the free-account-friendly way to add a song.
     /// v0.3.5: optimistic — the song appears in Up Next immediately; if the

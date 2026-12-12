@@ -422,6 +422,23 @@ About 0.5.2. Review chain #5 ship → nit (stale comment, fixed) → #6 ship
 (comment-only delta verified). Workflow note: owner adopted the review-gated
 push pipeline (local chain to 2 consecutive ships BEFORE push) this session.
 
+## 2026-12-11 — v0.5.3: queue-tap killed next/previous (context fix)
+
+Owner report: tapping a song in the queue played it but next/back died.
+Root cause: every queue/Up-Next tap played a bare uris:[track], which
+REPLACES the player context with a single track — /me/player/next|previous
+then 200-no-op. Real-queue entries survived (queue-pop keeps a
+continuation); playlist-fallback taps destroyed the context. Fix:
+playFromQueue plays context+offset when the track belongs to the live
+context (gated: not in real queue, not locally queued, contextItemsURI
+matches the context — new staleness guard — and track ∈ contextItems);
+every other case degrades to the old bare-URI path. First batch under the
+full review-gated-push pipeline: reviews #7→#10 (two mid-chain refinements
+from reviewer findings: queue-pop-first gate incl. locallyQueued;
+contextItemsURI guard), final 2 consecutive ships BEFORE any push.
+Follow-ups queued: playlist pagination >100 tracks (coverage),
+pendingQueueAdds replay-after-park cleanup.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
