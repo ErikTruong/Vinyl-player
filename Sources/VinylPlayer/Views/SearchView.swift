@@ -37,6 +37,7 @@ struct SearchView: View {
                     }
                     if loading { HStack { Spacer(); ProgressView(); Spacer() } }
                 }
+                .scrollContentBackground(.hidden)   // v0.6.2: show the shared tint
                 .overlay {
                     if results == nil && !loading && errorText == nil {
                         Text("Search for songs, artists or albums")
@@ -45,6 +46,7 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("Search")
+            .tintedBackground()                 // v0.6.2: same background as the player
             .searchable(text: $query, prompt: "Songs, artists, albums…")
             .onChange(of: query) { _ in
                 searchTask?.cancel()
@@ -171,6 +173,8 @@ struct PlaylistDetailView: View {
             }
         }
         .navigationTitle(playlist.name)
+        .scrollContentBackground(.hidden)   // v0.6.2: show the shared tint
+        .tintedBackground()                 // v0.6.2: same background as the player
         .task {
             guard tracks.isEmpty else { return }
             do {

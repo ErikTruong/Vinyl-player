@@ -227,11 +227,13 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.1")
+                    LabeledContent("App", value: "Vinyl Player 0.6.2")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }
             .navigationTitle("Settings")
+            .scrollContentBackground(.hidden)   // v0.6.2: show the shared tint
+            .tintedBackground()                 // v0.6.2: same background as the player
         }
     }
 

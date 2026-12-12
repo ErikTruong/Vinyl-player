@@ -67,3 +67,25 @@ private extension TintStore {
         return Color(.sRGB, red: r * 0.32, green: g * 0.32, blue: b * 0.32, opacity: 1.0)
     }
 }
+
+/// v0.6.2: the player's artwork-tinted background, shared by EVERY tab
+/// (owner: "the background colour should be what the background the main
+/// player looks like. That should be for all pages"). Same recipe as
+/// VinylScreen: tint ?? near-black, animated 0.5 s — and, per review
+/// #20 m3, the animation stays scoped to the background view so it can
+/// never re-inject implicit animation into page content.
+struct TintedBackground: ViewModifier {
+    @ObservedObject private var tintStore = TintStore.shared
+
+    func body(content: Content) -> some View {
+        content.background(
+            (tintStore.tint ?? Color.black.opacity(0.001))
+                .ignoresSafeArea()
+                .animation(.easeInOut(duration: 0.5), value: tintStore.tint)
+        )
+    }
+}
+
+extension View {
+    func tintedBackground() -> some View { modifier(TintedBackground()) }
+}

@@ -228,7 +228,8 @@ struct RecordSleeve: View {
             // contentShape cannot extend a Button's hit area beyond its
             // frame, so the old 16pt frame + SleeveHitShape trick only ever
             // made the spine strip respond (owner report). Shelf spacing
-            // shrank to 3pt to match (PlaylistsView).
+            // shrank to 3pt to match (PlaylistsView; 0pt since v0.6.2 —
+            // the 3pt dead margin now lives entirely inside hitWidth).
             .frame(width: ShelfGeometry.hitWidth(height: height), height: height,
                    alignment: .leading)
             .contentShape(Rectangle())

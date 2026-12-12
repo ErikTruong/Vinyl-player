@@ -34,7 +34,10 @@ struct PlaylistsView: View {
                 // (ShelfGeometry.hitWidth), so the layout spacing is just the
                 // 3pt dead margin between one sleeve's hit edge and the next
                 // spine — same visual pitch as before, whole cover tappable.
-                let gap: CGFloat = 3
+                // v0.6.2: owner wanted the gap halved — the 3pt dead margin
+                // inside hitWidth remains, the stack spacing goes to 0
+                // (visible cover-to-spine gap 6pt -> 3pt).
+                let gap: CGFloat = 0
 
                 ZStack {
                     VStack(spacing: 0) {
@@ -96,6 +99,7 @@ struct PlaylistsView: View {
                 }
             }
             .navigationTitle("Your Playlists")
+            .tintedBackground()             // v0.6.2: same background as the player
             .toolbar {
                 // Pull-to-refresh can't fire on a horizontal-only shelf, so
                 // offer an explicit refresh.

@@ -647,3 +647,22 @@ deployment target restored, VinylWidget target + Sources/Shared gone,
 AuthManager/PlayerViewModel hooks removed). App icon (seed 44) kept.
 Version 0.6.1 marks the post-removal build. The full widget design +
 review history lives in git history (d1a467b) if ever wanted again.
+
+## 2026-12-12 — shelf rework REVERTED; v0.6.2: tighter shelf gap + app-wide tint
+
+Owner saw the shelf rework (v0.6.2 thinner/closer -> v0.6.3 steeper ->
+v0.7.0 crate fan) on the device and rejected it: "Seeing it in person,
+I do not like it... What we had was good." main was reset to 19a1330
+(v0.6.1 = v0.5.9 baseline + icon) and force-pushed; the whole rework is
+archived on tag archive/shelf-rework-2026-12-12 (ce36355) if ever wanted.
+
+v0.6.2 (new, on top of the restored baseline), owner requests from the
+in-person shelf screenshot:
+1. Shelf gap halved: LazyHStack spacing 3 -> 0 (the 3pt dead margin
+   inside ShelfGeometry.hitWidth stays, so visible cover-to-spine gap
+   6pt -> 3pt; hit areas untouched).
+2. The player's artwork-tinted background now shows on EVERY page
+   (Queue, Search, Playlists, Settings, playlist detail) via a shared
+   TintedBackground modifier (tint ?? near-black, 0.5 s animation kept
+   scoped to the background view per review #20 m3). Opaque List
+   backgrounds hidden with scrollContentBackground(.hidden) (iOS 16).

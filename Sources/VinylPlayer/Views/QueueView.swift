@@ -52,6 +52,8 @@ struct QueueView: View {
                 }
             }
             .navigationTitle("Queue")
+            .scrollContentBackground(.hidden)   // v0.6.2: show the shared tint
+            .tintedBackground()                 // v0.6.2: same background as the player
             .refreshable { await vm.refreshQueue() }
             .task { await vm.refreshQueue() }
             .sheet(item: $addToPlaylistTrack) { track in
