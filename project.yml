@@ -1,14 +1,16 @@
 name: VinylPlayer
 options:
   bundleIdPrefix: com.eriktruong
+  # v0.6.0: iOS 17 — interactive widget buttons (Button(intent:)) require 17.
+  # Owner-approved bump; the Duo runs iOS 27.3.
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
@@ -16,7 +18,16 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Sources
+      - Sources/VinylPlayer
+      - Sources/Shared
+    dependencies:
+      - target: VinylWidget
+        embed: true
+    entitlements:
+      path: Support/VinylPlayer.entitlements
+      props:
+        com.apple.security.application-groups:
+          - group.com.eriktruong.vinylplayer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.eriktruong.vinylplayer
@@ -40,6 +51,34 @@ targets:
         LSApplicationQueriesSchemes:
           - spotify
         ITSAppUsesNonExemptEncryption: false
+
+  # v0.6.0: Home Screen widget — static record player + real play/pause/skip
+  # buttons (iOS 17 AppIntents). Talks to Spotify directly using the refresh
+  # token mirrored into the App Group container by the app.
+  VinylWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Sources/VinylWidget
+      - Sources/Shared
+    entitlements:
+      path: Support/VinylWidget.entitlements
+      props:
+        com.apple.security.application-groups:
+          - group.com.eriktruong.vinylplayer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.eriktruong.vinylplayer.widget
+        PRODUCT_NAME: VinylWidget
+        INFOPLIST_KEY_CFBundleDisplayName: Vinyl Player
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+    info:
+      path: Support/WidgetInfo.plist
+      properties:
+        CFBundleDisplayName: Vinyl Player
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
 schemes:
   VinylPlayer:

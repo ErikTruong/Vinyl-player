@@ -18,6 +18,10 @@ final class AuthManager: ObservableObject {
 
     private init() {
         loadFromKeychain()
+        // v0.6.0 review #34: upgrade gap — installs signed in before the
+        // widget existed never hit store(), so mirror the loaded token now
+        // or the widget's buttons stay dead until the next hourly refresh.
+        if let r = refreshToken { WidgetShared.writeToken(r) }
         isSignedIn = refreshToken != nil || (accessToken != nil && expiry > Date())
     }
 
@@ -85,6 +89,8 @@ final class AuthManager: ObservableObject {
     func signOut() {
         accessToken = nil; refreshToken = nil; expiry = .distantPast
         isSignedIn = false
+        WidgetShared.clearToken()   // v0.6.0: widget loses transport access too
+        WidgetShared.clearState()   // ...and stops showing the last track
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: Config.keychainService]
         SecItemDelete(q as CFDictionary)
@@ -112,6 +118,9 @@ final class AuthManager: ObservableObject {
         expiry = Date().addingTimeInterval(TimeInterval(expiresIn))
         isSignedIn = true
         saveToKeychain()
+        // v0.6.0: mirror the refresh token into the App Group container so
+        // the widget's AppIntents can mint their own access tokens.
+        if let r = refreshToken { WidgetShared.writeToken(r) }
         return access
     }
 

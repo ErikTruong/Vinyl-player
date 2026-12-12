@@ -633,3 +633,38 @@ cover), queue add/back-navigation via history, continuation watchdog
 (ends + resets auto-advance), three-state shuffle (off / shuffle /
 smart), seeded shuffled Up Next display, underglow. Any regression
 against this behavior is a bug, not a preference.
+
+## 2026-12-12 — v0.6.0: Home Screen widget (static record + real transport)
+
+Owner asked for a Home Screen widget (2x2 or 4x2) showing the record
+player with a working play button. Clarified decisions: widgets cannot
+animate (static snapshot only); interactive buttons need iOS 17, and the
+owner chose to bump the deployment target 16 -> 17 (the Duo runs 27.3).
+
+Architecture:
+- New VinylWidget app-extension target (xcodegen), embedded in the app.
+- App Group group.com.eriktruong.vinylplayer shared between both targets.
+  EVERY shared-container access is defensive: if iLoader's re-signing
+  drops the app-group entitlement, containerURL is nil and everything
+  degrades to no-ops (app unaffected, widget shows placeholder).
+- App mirrors the Spotify refresh token into the group container on every
+  token store (cleared on sign-out); the widget's AppIntents mint their
+  own access tokens (Sources/Shared/WidgetShared.swift, minimal client).
+- PlayerViewModel publishes WidgetState (title/artist/artwork/play state)
+  on every visible change; WidgetCenter.reloadTimelines keeps the widget
+  fresh while the app runs; 15-min timeline is the fallback cadence.
+- Buttons: play/pause (GET state -> opposite PUT), next, previous. Tap on
+  the art opens the app (vinylplayer://widget-open).
+- Sizes: systemSmall (record + play) and systemMedium (record + text +
+  prev/play/next). Art: black disc, groove rings, album art as label,
+  amber underglow echoing the chosen app icon.
+
+Also: app icon swapped to the owner-chosen artwork (seed 44) in the same
+version bump.
+
+Review #34 (fix-first) applied: AuthManager.init now mirrors the loaded
+refresh token into the group container (upgrade gap — existing installs
+would have had dead widget buttons until the next hourly token refresh);
+signOut also clears widget_state.json (widget no longer shows the last
+track forever after sign-out); .gitignore now ignores all of Support/
+(xcodegen-generated entitlements + plists).
