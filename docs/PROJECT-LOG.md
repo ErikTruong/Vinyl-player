@@ -570,3 +570,54 @@ About 0.5.8. Review chain: see #27+.
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
+
+## 2026-12-12 — v0.5.9: three-state shuffle (off → shuffle → SMART), honest shuffled display
+
+Owner: "the shuffle button does not work. it should work identical to the
+shuffle button in spotify. There should also be the smart shuffle." Plus:
+after queue churn the Up Next showed the playlist in exact order again.
+
+Live API probe with the stored refresh token (first time testing the API
+directly instead of inferring): PUT /me/player/shuffle exists for the
+dev-mode app (404 NO_ACTIVE_DEVICE, not 403/404-route), and
+shuffle_mode=smart is accepted (no 400). So the endpoint was never the
+problem — three client-side bugs were:
+
+1. Stale-green toggle: v0.5.7's optimistic toggle never reverted when the
+   command failed (device asleep → sample() can't re-sync). Now
+   toggleShuffle() reverts to the previous state and shows a message on
+   any failure.
+2. The queue endpoint lies about order under shuffle: /me/player/queue
+   returns the context continuation in playlist order even with shuffle
+   on (Spotify decides the next track at next() time). v0.5.8's display
+   shuffle only fired when the queue was empty, so after any queue add
+   the list snapped back to exact playlist order. Now: shuffle on +
+   context tracks loaded → Up Next shows the seeded shuffle regardless
+   of the queue endpoint. Local pending adds still lead.
+3. Smart Shuffle simply didn't exist. The button is now a three-state
+   cycle (tap): grey shuffle → green shuffle → green shuffle + sparkle
+   (smart) → off. Smart sends shuffle_mode=smart; /me/player does NOT
+   report shuffle_mode back, so smart is app-local state, re-applied
+   after every context play via contextPlay() (state_info has no
+   shuffle_mode). sample() clears smart when the device reports shuffle
+   off.
+
+Files: SpotifyService.setShuffle(on:smart:), PlayerViewModel
+(shuffleSmart, contextPlay helper routing all three context-play call
+sites, upNextItems shuffle-over-queue rule), ControlsView (sparkle
+overlay), About 0.5.9.
+
+Review #30 (fix-first) applied: toggleShuffle got a newest-request-wins
+generation guard (fast cycle taps can no longer strand the UI on smart
+while the device settled on plain — shuffleSmart is never re-reported by
+the API), 429 now sets pollPauseUntil, error switch uses proper pattern
+matching (an `error is Enum.case` typo caught pre-CI), contextPlay's
+smart re-apply reports failure instead of swallowing it, the shuffle
+display branch requires !contextItems.isEmpty, and dead
+play(contextUri:) was deleted so every context play routes through
+contextPlay().
+
+Review #31 (fix-first) applied: contextPlay's smart re-apply failure now
+also clears shuffleSmart (icon must match the "playing plain shuffle"
+message — sample() can never correct smart while shuffle stays on), and
+the re-apply is gated on shuffle && shuffleSmart as insurance.

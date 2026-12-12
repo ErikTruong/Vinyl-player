@@ -32,9 +32,14 @@ struct SpotifyService {
         try await requestVoid(.PUT, "/me/player/play", body: body)
     }
 
-    func setShuffle(_ on: Bool) async throws {
-        try await requestVoid(.PUT, "/me/player/shuffle",
-                              query: ["state": on ? "true" : "false"])
+    /// v0.5.9: smart:true sends shuffle_mode=smart (Spotify's Smart Shuffle —
+    /// injects recommended tracks adjacent to the playlist). Live-verified
+    /// the param is accepted by the dev-mode API (404 NO_ACTIVE_DEVICE, not
+    /// 400, when no player is active). Only meaningful with state=true.
+    func setShuffle(_ on: Bool, smart: Bool = false) async throws {
+        var q = ["state": on ? "true" : "false"]
+        if on && smart { q["shuffle_mode"] = "smart" }
+        try await requestVoid(.PUT, "/me/player/shuffle", query: q)
     }
 
     func pause() async throws { try await requestVoid(.PUT, "/me/player/pause") }

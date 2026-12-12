@@ -23,6 +23,9 @@ final class PlayerViewModel: ObservableObject {
     /// and is echoed back in every context play so queue taps stop silently
     /// resetting it.
     @Published var shuffle = false
+    /// v0.5.9: Smart Shuffle (shuffle_mode=smart). NOT reported by
+    /// /me/player — app-local state, re-applied after every context play.
+    @Published var shuffleSmart = false
 
     /// Tracks of the playing context, fetched as the Up Next fallback when the
     /// queue endpoint comes back empty (free accounts).
@@ -129,7 +132,19 @@ final class PlayerViewModel: ObservableObject {
         // shuffle, earlier tracks are legitimate next candidates). Same
         // order every redraw; re-seeds when the song changes. The
         // forward-skip fallback consumes THIS list, so buttons and UI agree.
-        if shuffle, queueItems.isEmpty, let seed = context?.uri {
+        // v0.5.9: applies even when the queue endpoint is non-empty — Spotify
+        // returns the context continuation in ORDER there regardless of
+        // shuffle (the order is decided at next() time), so the raw queue
+        // lies about order too (owner: "queue started to look like the
+        // playlist track again. In exact order."). Only take over once the
+        // context tracks are loaded for THIS context; pending local adds
+        // still lead (they really do play first).
+        if shuffle, let seed = context?.uri, contextItemsURI == seed,
+           !contextItems.isEmpty {   // review #30: don't collapse to current+pending on an empty fetch
+            rest = contextItems.filter { $0.id != curID }
+            var rng = SeededRNG(seed: seed + ":" + (curID ?? ""))
+            rest.shuffle(using: &rng)
+        } else if shuffle, queueItems.isEmpty, let seed = context?.uri {
             rest = upNextSource.filter { $0.id != curID }
             var rng = SeededRNG(seed: seed + ":" + (curID ?? ""))
             rest.shuffle(using: &rng)
@@ -191,7 +206,10 @@ final class PlayerViewModel: ObservableObject {
                     locallyQueued.removeAll { $0.id == item.id }
                 }
                 if let p = s.progressMs { progressMs = p }
-                if let sh = s.shuffleState { shuffle = sh }
+                if let sh = s.shuffleState {
+                    shuffle = sh
+                    if !sh { shuffleSmart = false }   // smart implies shuffle on
+                }
                 lastSample = Date()
             } else if hasSession, Date().timeIntervalSince(lastLiveSession) < 90 {
                 // v0.3.2: free mobile Spotify returns 204 a few seconds after
@@ -349,9 +367,8 @@ final class PlayerViewModel: ObservableObject {
                         // v0.5.7: restart AT THE CURRENT TRACK (offset) and
                         // keep shuffle — plain context restart jumped to
                         // track 1 and silently turned shuffle off.
-                        try await svc.play(contextURI: ctx,
-                                          offsetTrackURI: self.track?.uri,
-                                          shuffle: self.shuffle)
+                        try await self.contextPlay(svc, contextURI: ctx,
+                                                   offsetTrackURI: self.track?.uri)
                         return
                     } catch SpotifyError.noActiveDevice, SpotifyError.restrictionViolated {}
                 }
@@ -436,19 +453,77 @@ final class PlayerViewModel: ObservableObject {
         if let ctx = context?.uri,
            contextItemsURI == ctx,
            contextItems.contains(where: { $0.uri == uri }) {
-            Task { await run { try await $0.play(contextURI: ctx, offsetTrackURI: uri,
-                                                 shuffle: self.shuffle) } }
+            Task { await run { try await self.contextPlay($0, contextURI: ctx,
+                                                         offsetTrackURI: uri) } }
         } else {
             play(uri: uri)
         }
     }
 
-    /// v0.5.7: shuffle toggle (Spotify green in ControlsView). Optimistic —
-    /// sample() re-syncs from the device after the command.
+    /// v0.5.9: three-state cycle like tapping Spotify's shuffle through its
+    /// menu — off → shuffle → SMART shuffle → off. Optimistic, but reverts
+    /// on ANY command failure (v0.5.7's silent-stale-green bug: with the
+    /// device asleep the toggle stayed green while nothing changed).
+    /// v0.5.9 review #30: the cycle invites fast multi-taps, and each tap
+    /// fires an independent PUT — out-of-order landing could strand the UI
+    /// on smart while the device settled on plain shuffle (shuffleSmart is
+    /// NOT reported by /me/player, so sample() can never correct it).
+    /// Newest-request-wins guard: only the latest tap may revert the UI.
+    private var shuffleToggleGen = 0
+
     func toggleShuffle() {
-        let target = !shuffle
-        shuffle = target
-        Task { await run { try await $0.setShuffle(target) } }
+        let prevOn = shuffle, prevSmart = shuffleSmart
+        if !shuffle {
+            shuffle = true; shuffleSmart = false
+        } else if !shuffleSmart {
+            shuffleSmart = true
+        } else {
+            shuffle = false; shuffleSmart = false
+        }
+        let on = shuffle, smart = shuffleSmart
+        shuffleToggleGen += 1
+        let myGen = shuffleToggleGen
+        Task {
+            do {
+                let token = try await auth.currentToken()
+                try await SpotifyService(token: token).setShuffle(on, smart: smart)
+            } catch let error {
+                // v0.5.9 review #30: a stale tap's failure must not revert a
+                // newer tap's state.
+                guard myGen == shuffleToggleGen else { return }
+                shuffle = prevOn
+                shuffleSmart = prevSmart
+                switch error {
+                case SpotifyError.rateLimited(let retry):
+                    pollPauseUntil = Date().addingTimeInterval(retry)
+                    setStatus(error.localizedDescription)
+                case SpotifyError.noActiveDevice, SpotifyError.restrictionViolated where on:
+                    setStatus("Shuffle needs an active Spotify session — open Spotify and try again")
+                default:
+                    setStatus(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// v0.5.9: context plays go through here so Smart Shuffle survives them —
+    /// state_info carries plain shuffle, and smart is re-applied right after
+    /// (the play endpoint has no shuffle_mode).
+    private func contextPlay(_ svc: SpotifyService, contextURI: String,
+                             offsetTrackURI: String?) async throws {
+        try await svc.play(contextURI: contextURI, offsetTrackURI: offsetTrackURI,
+                           shuffle: shuffle)
+        if shuffle && shuffleSmart {   // F7: belt-and-braces on the smart⇒on invariant
+            // v0.5.9 review #30/#31 F1: on failure, clear smart too — the
+            // message says "playing plain shuffle", so the sparkle must go
+            // out with it (sample() can never correct smart while shuffle
+            // stays on).
+            do { try await svc.setShuffle(true, smart: true) }
+            catch {
+                shuffleSmart = false
+                setStatus("Smart Shuffle didn't stick — playing plain shuffle.")
+            }
+        }
     }
 
     /// POST /me/player/queue — the free-account-friendly way to add a song.
@@ -476,11 +551,9 @@ final class PlayerViewModel: ObservableObject {
         }
     }
 
-    /// Start a playlist/album context on the active device (no device_id —
-    /// Spotify routes it). Works on free accounts, unlike single-track play.
-    func play(contextUri: String) {
-        Task { await run { try await $0.play(contextURI: contextUri) } }
-    }
+    // v0.5.9 review #30: removed dead play(contextUri:) — it bypassed
+    // contextPlay() and would silently reset shuffle if anyone used it.
+    // All context plays go through contextPlay() now.
 
     /// Pull GET /me/player/queue; keeps the previous list on transient errors.
     func refreshQueue() async {
@@ -512,8 +585,8 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func play(playlist: Playlist, startingAt trackURI: String?) {
-        Task { await run { try await $0.play(contextURI: playlist.uri, offsetTrackURI: trackURI,
-                                             shuffle: self.shuffle) } }
+        Task { await run { try await self.contextPlay($0, contextURI: playlist.uri,
+                                                     offsetTrackURI: trackURI) } }
     }
 
     var scrubbing: Bool { scrubPreviewMs != nil }

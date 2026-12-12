@@ -24,11 +24,22 @@ struct ControlsView: View {
             .padding(.horizontal, 34)
 
             HStack(spacing: 30) {
-                // v0.5.7: shuffle toggle — Spotify green when active.
+                // v0.5.9: three-state cycle — off (grey) → shuffle (green)
+                // → SMART shuffle (green + sparkle, Spotify's smart shuffle:
+                // injects recommended tracks). Reverts with a message if the
+                // player is asleep.
                 Button { vm.toggleShuffle() } label: {
                     Image(systemName: "shuffle")
                         .font(.title3)
                         .foregroundStyle(vm.shuffle ? Color.green : Color.secondary)
+                        .overlay(alignment: .topTrailing) {
+                            if vm.shuffleSmart {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Color.green)
+                                    .offset(x: 6, y: -5)
+                            }
+                        }
                 }
                 Button { vm.previous() } label: {
                     Image(systemName: "backward.fill").font(.title2)
