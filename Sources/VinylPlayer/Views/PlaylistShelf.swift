@@ -34,9 +34,13 @@ final class GyroTiltModel: ObservableObject {
             guard let self = self, let motion = motion else { return }
             let deg = motion.attitude.roll * 180.0 / .pi
             let clamped = min(max(deg, -14), 14)
-            self.smoothed = 0.15 * clamped + 0.85 * self.smoothed
-            // Avoid invalidating the whole shelf for sub-perceptible jitter.
-            if abs(self.smoothed - self.tilt) > 0.05 { self.tilt = self.smoothed }
+            // v0.5.1: heavier smoothing (τ≈0.4 s) + a 0.25° deadband, and the
+            // published value is interpolated with a short linear animation —
+            // raw 30 Hz steps were visible as jitter.
+            self.smoothed = 0.08 * clamped + 0.92 * self.smoothed
+            if abs(self.smoothed - self.tilt) > 0.25 {
+                withAnimation(.linear(duration: 0.12)) { self.tilt = self.smoothed }
+            }
         }
     }
 
@@ -279,7 +283,14 @@ struct SleeveDetailOverlay: View {
 
     @State private var phase: Phase = .flying
     @State private var dimmed = false
-    @State private var flyRect: CGRect
+    /// Transform-based flight state (v0.5.1): the sleeve face is laid out
+    /// ONCE at the target size/center; the animation only changes
+    /// scale/offset/rotation — transforms are GPU-composited, whereas the
+    /// old frame/position animation re-laid out the artwork every frame
+    /// (the jitter).
+    @State private var flyScale: CGFloat
+    @State private var flyOffset: CGSize = .zero
+    @State private var targetCenter: CGPoint = .zero
     @State private var flyAngle: Double
     /// Tilt captured at open — close() must return to -38+tilt, not -38
     /// (review m5: tiny snap when the phone is tilted).
@@ -289,6 +300,8 @@ struct SleeveDetailOverlay: View {
     @State private var showButtons = false
     @State private var spinAngle: Double = 0
 
+    private var sourceW: CGFloat { max(sourceFrame.width, 150) }
+
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
          onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
         self.playlist = playlist
@@ -296,11 +309,7 @@ struct SleeveDetailOverlay: View {
         self.targetSide = targetSide
         self.onPlay = onPlay
         self.onFinished = onFinished
-        // Start from the tapped sleeve's projected footprint (mockup uses
-        // max(r.w, 150) because the angled sleeve's bounding box is narrow).
-        let w = max(sourceFrame.width, 150)
-        let f = CGRect(x: sourceFrame.midX - w / 2, y: sourceFrame.minY, width: w, height: sourceFrame.height)
-        _flyRect = State(initialValue: f)
+        _flyScale = State(initialValue: 1)
         _flyAngle = State(initialValue: -38 + tilt)
         self.tiltAtOpen = tilt
     }
@@ -309,6 +318,7 @@ struct SleeveDetailOverlay: View {
         GeometryReader { geo in
             let target = targetRect(in: geo.size)
             let discSide = targetSide * 280 / 300   // mockup: DW = 280 for SW = 300
+            let center = CGPoint(x: target.midX, y: target.midY)
 
             ZStack {
                 Color.black.opacity(dimmed ? 0.78 : 0.0)
@@ -316,18 +326,22 @@ struct SleeveDetailOverlay: View {
                     .onTapGesture {}   // swallow taps while animating
 
                 // Record disc rides BEHIND the sleeve face and slides right
-                // until ~62% of it exits (mockup .fdisc).
+                // until ~62% of it exits (mockup .fdisc). Static .position,
+                // animated .offset → transform-only motion.
                 VinylRecord(diameter: discSide, angle: spinAngle, artworkURL: playlist.bestImage)
                     .frame(width: discSide, height: discSide)
-                    .position(x: flyRect.midX + discOffset, y: flyRect.midY)
+                    .offset(x: discOffset, y: 0)
+                    .position(center)
                     .opacity(discVisible ? 1 : 0)
                     .allowsHitTesting(false)
 
-                SleeveCoverFace(playlist: playlist, side: flyRect.width, titleSize: 15)
-                    .frame(width: flyRect.width, height: flyRect.height)
-                    .shadow(color: .black.opacity(0.65), radius: 24, y: 16)
+                SleeveCoverFace(playlist: playlist, side: targetSide, titleSize: 15)
+                    .frame(width: targetSide, height: targetSide)
                     .rotation3DEffect(.degrees(flyAngle), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
-                    .position(x: flyRect.midX, y: flyRect.midY)
+                    .scaleEffect(flyScale)
+                    .offset(flyOffset)
+                    .shadow(color: .black.opacity(0.65), radius: 24, y: 16)
+                    .position(center)
 
                 // Play / Back sit just below the sleeve (mockup: sy + SW + 24).
                 HStack(spacing: 16) {
@@ -362,11 +376,26 @@ struct SleeveDetailOverlay: View {
     }
 
     private func start(target: CGRect, discSide: CGFloat) {
-        // Phase 1: fly to center, rotate flat.
-        withAnimation(.easeOut(duration: flyDuration)) {
-            dimmed = true
-            flyRect = target
-            flyAngle = 0
+        self.targetCenter = CGPoint(x: target.midX, y: target.midY)
+        // Seat the sleeve at the tapped shelf spot INSTANTLY (transform only),
+        // then animate to center on the next frame. disablesAnimations keeps
+        // the tap's withAnimation transaction from animating this placement.
+        var seat = Transaction()
+        seat.disablesAnimations = true
+        withTransaction(seat) {
+            flyScale = sourceW / targetSide
+            flyOffset = CGSize(width: sourceFrame.midX - target.midX,
+                               height: sourceFrame.midY - target.midY)
+            flyAngle = -38 + tiltAtOpen
+        }
+        DispatchQueue.main.async {
+            // Phase 1: fly to center, rotate flat.
+            withAnimation(.easeOut(duration: self.flyDuration)) {
+                self.dimmed = true
+                self.flyScale = 1
+                self.flyOffset = .zero
+                self.flyAngle = 0
+            }
         }
         // Phase 2: disc fades in and slides right (mockup delays .55s).
         DispatchQueue.main.asyncAfter(deadline: .now() + flyDuration) {
@@ -402,10 +431,13 @@ struct SleeveDetailOverlay: View {
             discOffset = 0
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            let c = self.targetCenter
             withAnimation(.easeIn(duration: self.flyDuration)) {
                 self.dimmed = false
                 self.flyAngle = -38 + self.tiltAtOpen
-                self.flyRect = self.sourceFrameUnion()
+                self.flyScale = self.sourceW / self.targetSide
+                self.flyOffset = CGSize(width: self.sourceFrame.midX - c.x,
+                                        height: self.sourceFrame.midY - c.y)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + self.flyDuration + 0.05) {
                 self.onFinished()
@@ -416,11 +448,5 @@ struct SleeveDetailOverlay: View {
     private func dismissNow() {
         withAnimation(.easeOut(duration: 0.25)) { self.dimmed = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.onFinished() }
-    }
-
-    private func sourceFrameUnion() -> CGRect {
-        let w = max(sourceFrame.width, 150)
-        return CGRect(x: sourceFrame.midX - w / 2, y: sourceFrame.minY,
-                      width: w, height: sourceFrame.height)
     }
 }

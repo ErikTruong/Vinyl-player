@@ -146,7 +146,9 @@ struct VinylScreen: View {
 
     private var stageColumn: some View {
         VStack(spacing: 8) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+            // v0.5.1: 60 fps spin (was 30) — 30 fps reads as stutter next to
+            // the now-smooth shelf animations.
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { tl in
                 VinylStage(vm: vm, now: tl.date)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
