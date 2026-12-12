@@ -46,7 +46,8 @@ final class GyroTiltModel: ObservableObject {
 
     func stop() {
         manager.stopDeviceMotionUpdates()
-        tilt = 0
+        // Nit 4: glide back to level instead of snapping when the tab hides.
+        withAnimation(.linear(duration: 0.3)) { tilt = 0 }
     }
 }
 
@@ -307,6 +308,15 @@ struct SleeveDetailOverlay: View {
     /// constant 150×150 → visible pop at both ends of the flight.)
     private var seatScale: CGFloat { max(sourceFrame.height, 1) / targetSide }
 
+    /// Review pass 2 (minor 1): the visible cover face is hinged at the
+    /// spine's RIGHT edge and projects ~0.62·h to the right (cos 52°), so
+    /// its visual center — not the spine's center — is where the flying
+    /// sleeve must seat, or the flight pops ~80–113pt left.
+    private var seatCenter: CGPoint {
+        CGPoint(x: sourceFrame.maxX + 0.31 * sourceFrame.height,
+                y: sourceFrame.midY)
+    }
+
     init(playlist: Playlist, sourceFrame: CGRect, tilt: Double, targetSide: CGFloat,
          onPlay: @escaping () -> Void, onFinished: @escaping () -> Void) {
         self.playlist = playlist
@@ -366,6 +376,8 @@ struct SleeveDetailOverlay: View {
                 }
                 .buttonStyle(.plain)
                 .opacity(showButtons ? 1 : 0)
+                // Review pass 2 (minor 2): opacity 0 still hit-tests in SwiftUI.
+                .allowsHitTesting(showButtons)
                 .position(x: geo.size.width / 2,
                           y: min(target.maxY + 34, geo.size.height - 40))
             }
@@ -386,8 +398,8 @@ struct SleeveDetailOverlay: View {
         withTransaction(seat) {
             self.targetCenter = CGPoint(x: target.midX, y: target.midY)
             flyScale = seatScale
-            flyOffset = CGSize(width: sourceFrame.midX - target.midX,
-                               height: sourceFrame.midY - target.midY)
+            flyOffset = CGSize(width: seatCenter.x - target.midX,
+                               height: seatCenter.y - target.midY)
             flyAngle = -38 + tiltAtOpen
         }
         DispatchQueue.main.async {
@@ -438,8 +450,8 @@ struct SleeveDetailOverlay: View {
                 self.dimmed = false
                 self.flyAngle = -38 + self.tiltAtOpen
                 self.flyScale = self.seatScale
-                self.flyOffset = CGSize(width: self.sourceFrame.midX - c.x,
-                                        height: self.sourceFrame.midY - c.y)
+                self.flyOffset = CGSize(width: self.seatCenter.x - c.x,
+                                        height: self.seatCenter.y - c.y)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + self.flyDuration + 0.05) {
                 self.onFinished()
