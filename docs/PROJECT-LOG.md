@@ -393,6 +393,23 @@ angles (spine -38+tilt, cover 52+tilt); (3) hit area was spine-only — added
 SleeveHitShape covering the projected cover. Old detail nav + Play Now live
 in the long-press context menu.
 
+## 2026-12-11 — v0.5.1: smooth-animation pass + first 2-consecutive-ship review chain
+
+Jitter fixes: fly-out/detail rewritten from layout animation (animating a
+CGRect via .frame/.position — re-laid out artwork every frame) to transform
+animation (scaleEffect/offset/rotation3DEffect, static .position); gyro tilt
+now τ≈0.4 s smoothed, 0.25° deadband, published value interpolated over 0.12 s;
+vinyl spin TimelineView 30→60 fps. Review chain (new standing rule: chain
+reviews until TWO consecutive ship verdicts): pass 1 caught the seat scale
+keyed off the 16pt spine WIDTH (constant 150×150 seat → pop; fix = height-based
+seatScale); pass 2 caught the seat centered on the spine instead of the visible
+cover (fix = seatCenter = spine.maxX + 0.31·h, cover hinges at spine right
+edge, projects 0.616h); passes 3 & 4 (identical HEAD, independent audits) both
+returned SHIP. Deferred minors queued for a polish batch: seat face angle -38
+vs shelf 52 (mockup seam), 0.31·h exact only at tilt 0, TimelineView could
+pause when not playing (battery), smoothed stale after gyro stop(), play()
+spin cut at 0.8 s, About still says 0.3.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.
