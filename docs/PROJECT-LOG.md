@@ -410,6 +410,18 @@ vs shelf 52 (mockup seam), 0.31·h exact only at tilt 0, TimelineView could
 pause when not playing (battery), smoothed stale after gyro stop(), play()
 spin cut at 0.8 s, About still says 0.3.
 
+## 2026-12-11 — v0.5.2: deferred-minors polish batch (first batch under review-gated push)
+
+Six minors from the v0.5.1 chain: seat flyAngle now the shelf COVER angle
+(52+tilt, was spine's -38 — flying face now leans like the shelf it lifts
+from); seatCenter tilt-aware (0.5·h·cos(52+tilt), exact at any tilt); spin
+TimelineView paused: !isPlaying (idle CPU; every paused-state `now` consumer
+proved constant or gesture-driven); gyro stop() resets smoothed (no re-lean
+ramp); play() spin 200°/0.45 s completes before dismissal + buttons hide;
+About 0.5.2. Review chain #5 ship → nit (stale comment, fixed) → #6 ship
+(comment-only delta verified). Workflow note: owner adopted the review-gated
+push pipeline (local chain to 2 consecutive ships BEFORE push) this session.
+
 ## Roadmap
 - App Remote (push state instead of polling), label theming, queue view,
   foldable-aware layout, maybe SideStore auto-refresh docs polish.

@@ -297,8 +297,9 @@ struct SleeveDetailOverlay: View {
     @State private var flyOffset: CGSize = .zero
     @State private var targetCenter: CGPoint = .zero
     @State private var flyAngle: Double
-    /// Tilt captured at open — close() must return to -38+tilt, not -38
-    /// (review m5: tiny snap when the phone is tilted).
+    /// Tilt captured at open — close() must return to the shelf cover's
+    /// angle (52+tilt), not a fixed angle (review m5: tiny snap when the
+    /// phone is tilted).
     private let tiltAtOpen: Double
     @State private var discVisible = false
     @State private var discOffset: CGFloat = 0
