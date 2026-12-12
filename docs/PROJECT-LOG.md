@@ -647,3 +647,15 @@ deployment target restored, VinylWidget target + Sources/Shared gone,
 AuthManager/PlayerViewModel hooks removed). App icon (seed 44) kept.
 Version 0.6.1 marks the post-removal build. The full widget design +
 review history lives in git history (d1a467b) if ever wanted again.
+
+## 2026-12-12 — v0.6.2: shelf covers thinner + closer (coverAngle 35° -> 52°)
+
+Owner: "the record covers are too far away from each other. They need to
+be close and the angle that you can view the playlist needs to be
+thinner." ShelfGeometry.coverAngle 35 -> 52 (face angle from the screen
+plane; more edge-on), coverProj 0.82 -> 0.62 (= cos 52°). Every sleeve's
+pitch (hitWidth + 3pt gap) shrinks ~0.2·height ≈ 47pt at folded sleeve
+height — covers sit visibly closer and read as thinner slabs. Spine
+hinge follows automatically (coverAngle-90 = -38°); fly-out seat math
+(seatCenter, flyAngle) already derives from ShelfGeometry so the
+fly-to-center animation lands in the new seat unchanged.

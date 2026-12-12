@@ -10,7 +10,7 @@ import Foundation
 // a 16pt spine (vertical name, gradient from the artwork colours or a
 // stable hue hashed from the playlist id) + a square cover face rotated
 // 90° about its leading edge so it recedes, the whole sleeve rotated
-// -55° about the Y axis (v0.5.6: was -38°; cover now 35°, see ShelfGeometry).
+// -38° about the Y axis (v0.6.2: back from -55°; cover now 52°, see ShelfGeometry).
 // CoreMotion roll (±14°, low-pass smoothed) is
 // added to the base angle of every sleeve so the shelf "leans" with the
 // phone, exactly like the mockup's --tilt slider.
@@ -175,14 +175,16 @@ struct SleeveCoverFace: View {
 
 // MARK: - Record sleeve
 
-/// v0.5.6: owner wanted the covers standing more upright ("more vertical")
-/// and closer together. Cover face angle from the screen plane drops
-/// 52° (mockup v17) → 35°; the spine keeps the 90° hinge (-55°). Wider
-/// projection (cos 35° ≈ 0.82 vs 0.62) is absorbed by a tighter gap.
+/// v0.6.2: owner reversed the v0.5.6 lean — covers "too far away from each
+/// other", viewing angle should be "thinner". Cover face angle from the
+/// screen plane goes back 35° → 52° (more edge-on): projected width
+/// cos(52°) ≈ 0.62 of sleeve height, so each sleeve's pitch shrinks ~20% —
+/// covers sit closer AND read as thinner slabs. Spine keeps the 90° hinge
+/// (52 − 90 = -38°).
 enum ShelfGeometry {
-    static let coverAngle: Double = 35
-    /// cos(35°) — projected cover width as a fraction of sleeve height.
-    static let coverProj: CGFloat = 0.82
+    static let coverAngle: Double = 52
+    /// cos(52°) — projected cover width as a fraction of sleeve height.
+    static let coverProj: CGFloat = 0.62
     /// Spine strip width — also the hinge x for the fly-out seat math.
     static let spineW: CGFloat = 16
     /// Full tappable width: spine + projected cover + 3pt margin. v0.5.8:
@@ -210,8 +212,9 @@ struct RecordSleeve: View {
             // v0.5 review: SwiftUI FLATTENS nested rotation3DEffect (no
             // preserve-3d) — a 90°-rotated child inside a rotated parent
             // collapses to zero width. Each face therefore gets ONE rotation
-            // with additive angles (cover = 90 + (-55+tilt) = 35+tilt),
-            // which is geometrically identical to the mockup's CSS.
+            // with additive angles (cover = 90 + (coverAngle-90+tilt)
+            // = coverAngle+tilt), which is geometrically identical to the
+            // mockup's CSS.
             ZStack(alignment: .leading) {
                 spine
                     .rotation3DEffect(.degrees(ShelfGeometry.coverAngle - 90 + tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.28)
@@ -324,11 +327,13 @@ struct SleeveDetailOverlay: View {
     private var seatScale: CGFloat { max(sourceFrame.height, 1) / targetSide }
 
     /// Review pass 2 (minor 1): the visible cover face is hinged at the
-    /// spine's RIGHT edge and projects ~0.82·h to the right (cos 35°), so
-    /// its visual center — not the spine's center — is where the flying
-    /// sleeve must seat, or the flight pops ~80–113pt left.
+    /// spine's RIGHT edge and projects coverProj·h to the right
+    /// (= cos(coverAngle)·h), so its visual center — not the spine's
+    /// center — is where the flying sleeve must seat, or the flight pops
+    /// half a projection left.
     /// v0.5.2 (review 3, M2): half-projection depends on tilt —
-    /// 0.5·h·cos(35+tilt) ≈ 0.33–0.47·h across ±14°, so use the live angle.
+    /// 0.5·h·cos(coverAngle+tilt), e.g. ≈ 0.20–0.39·h across ±14° at the
+    /// current 52° — so use the live angle.
     /// v0.5.8: sourceFrame is now the FULL hit frame (spine + projection +
     /// 3pt) — the hinge is at minX + spineW, and the cover's visual center
     /// sits half a projection right of that hinge.
