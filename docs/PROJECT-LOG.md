@@ -713,3 +713,16 @@ CAVEAT (also in the Settings footer): the sound plays from THIS app, so
 it is only heard while Vinyl Player is in the foreground. Backgrounded →
 the intermission wrapper runs the transition silently (foreground check
 via UIApplication.shared.applicationState on the main actor).
+
+## 2026-12-13 — v0.6.4: scratch sounds trimmed to the owner's two warm picks
+
+Owner listened: original five variants were "a little too harsh". Re-synthesized
+a warm set (sweeps capped ~2.2 kHz, resonance Q 7->4.5, rounded crackle, global
+3.6 kHz low-pass, gentler soft-clip). Owner picked exactly two:
+- Needle Drop (1.2 s) at FULL volume
+- Chirp (0.7 s) at 10% volume (its bright sweep is piercing any louder)
+The other three (Wiki-Wiki, Backspin, DJ Solo) are removed from the bundle and
+the picker. ScratchSoundOption gains a per-sound volume (applied via
+AVAudioPlayer.volume); default selection is now Needle Drop; stale stored keys
+from v0.6.3 fall back through ScratchSounds.lookup to all[0]. Durations
+unchanged (1.2 s / 0.7 s) so the deregister-window analysis still holds.

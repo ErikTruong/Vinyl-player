@@ -13,13 +13,20 @@ final class SettingsStore: ObservableObject {
     @AppStorage("tintEnabled") var tintEnabled: Bool = true { didSet { objectWillChange.send() } }
     /// v0.6.3: needle-scratch intermission between songs (default on).
     @AppStorage("scratchEnabled") var scratchEnabled: Bool = true { didSet { objectWillChange.send() } }
-    /// v0.6.3: which scratch sound plays (ScratchSounds key, default wikiwiki).
-    @AppStorage("scratchSound") var scratchSound: String = ScratchSounds.wikiwikiKey { didSet { objectWillChange.send() } }
+    /// v0.6.4: which scratch sound plays (ScratchSounds key, default needledrop).
+    /// Users who had a removed v0.6.3 key stored fall back via lookup() to all[0].
+    @AppStorage("scratchSound") var scratchSound: String = ScratchSounds.needledropKey { didSet { objectWillChange.send() } }
 
     private init() {
         // v0.5.5: the "Lava Lamp" record style was removed by owner request —
         // migrate anyone who had it selected back to plain black vinyl.
         if recordStyle == "lava" { recordStyle = RecordStyle.blackKey }
+        // v0.6.4: three of the five scratch sounds were removed (owner kept
+        // Needle Drop + Chirp) — migrate stale picker selections so the
+        // Settings Picker shows the real selection instead of blank.
+        if !ScratchSounds.all.contains(where: { $0.key == scratchSound }) {
+            scratchSound = ScratchSounds.needledropKey
+        }
     }
 
     var needle: NeedleStyle { NeedleStyle.lookup(needleStyle) }
@@ -101,22 +108,23 @@ enum SpinDirection {
 
 struct ScratchSoundOption: Identifiable {
     let key: String
-    let name: String      // Settings picker label
-    let file: String      // bundle resource name (no extension)
+    let name: String       // Settings picker label
+    let file: String       // bundle resource name (no extension)
+    /// Owner-set playback level: Needle Drop sounds right at full volume,
+    /// Chirp at ~10% (its short bright sweep is piercing any louder).
+    let volume: Float
     var id: String { key }
 }
 
-/// The five synthesized scratch variants bundled in Resources/. `file`
-/// maps to Bundle.main.url(forResource:withExtension:"wav").
+/// The two warm scratch variants bundled in Resources/ (v0.6.4 trimmed the
+/// original five down to the owner's picks). `file` maps to
+/// Bundle.main.url(forResource:withExtension:"wav").
 enum ScratchSounds {
-    static let wikiwikiKey = "wikiwiki"
+    static let needledropKey = "needledrop"
 
     static let all: [ScratchSoundOption] = [
-        ScratchSoundOption(key: "wikiwiki",  name: "Wiki-Wiki (2.2s)",   file: "scratch_1_wikiwiki"),
-        ScratchSoundOption(key: "needledrop", name: "Needle Drop (1.2s)", file: "scratch_2_needledrop"),
-        ScratchSoundOption(key: "backspin",  name: "Backspin (1.0s)",    file: "scratch_3_backspin"),
-        ScratchSoundOption(key: "chirp",     name: "Chirp (0.7s)",       file: "scratch_4_chirp"),
-        ScratchSoundOption(key: "solo",      name: "DJ Solo (3.0s)",     file: "scratch_5_solo"),
+        ScratchSoundOption(key: "needledrop", name: "Needle Drop (1.2s)", file: "scratch_2_needledrop", volume: 1.0),
+        ScratchSoundOption(key: "chirp",      name: "Chirp (0.7s)",       file: "scratch_4_chirp",      volume: 0.1),
     ]
 
     static func lookup(_ key: String) -> ScratchSoundOption {

@@ -421,8 +421,8 @@ final class PlayerViewModel: ObservableObject {
     private var intermissionInFlight = false
 
     /// Plays the selected bundled record-scratch sound between songs: pause
-    /// Spotify → scratch (the file's real length, 0.7–3.0 s across the five
-    /// variants — all safely under the ~10 s device-deregister window) →
+    /// Spotify → scratch (the file's real length — 0.7–1.2 s across the two
+    /// bundled variants, safely under the ~10 s device-deregister window) →
     /// run `action` (the existing skip/advance logic — NOT duplicated here)
     /// → resume play. Skips straight to `action` when the setting is off or
     /// the app is backgrounded (the sound plays from THIS app, so it can't
@@ -436,8 +436,8 @@ final class PlayerViewModel: ObservableObject {
         intermissionInFlight = true
         defer { intermissionInFlight = false }
         await run { try await $0.pause() }
-        let file = ScratchSounds.lookup(SettingsStore.shared.scratchSound).file
-        _ = await scratch.playScratch(resource: file)   // false = silent intermission, keep going
+        let sound = ScratchSounds.lookup(SettingsStore.shared.scratchSound)
+        _ = await scratch.playScratch(resource: sound.file, volume: sound.volume)   // false = silent intermission, keep going
         await action()
         await run { try await $0.play(uri: nil) }
     }

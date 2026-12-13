@@ -1,12 +1,13 @@
 import AVFoundation
 import Foundation
 
-/// v0.6.3: needle-scratch intermission sounds (five bundled scratch_N_*.wav
-/// variants, synthesized in-house — no licensing). Play FROM THIS APP while
-/// Spotify is paused between songs; the user picks one in Settings.
+/// v0.6.3: needle-scratch intermission sounds (v0.6.4: two bundled
+/// scratch_N_*.wav warm variants, synthesized in-house — no licensing).
+/// Play FROM THIS APP while Spotify is paused between songs; the user picks
+/// one in Settings.
 ///
 /// Contract for callers (PlayerViewModel.intermission):
-/// - `playScratch(resource:)` resolves TRUE when the file played to
+/// - `playScratch(resource:volume:)` resolves TRUE when the file played to
 ///   completion, FALSE immediately on ANY failure (missing file, session
 ///   error, play() failure, decode error, interruption, or the safety
 ///   timeout). A scratch failure must never block or delay a song
@@ -26,10 +27,10 @@ final class ScratchPlayer: NSObject, AVAudioPlayerDelegate {
     static let shared = ScratchPlayer()
 
     /// Safety-net margin: the caller waits on the file's REAL duration
-    /// (AVAudioPlayer.duration, 0.7–3.0 s across the five variants); if the
-    /// delegate never fires (odd interruption edge cases) we still release
-    /// the caller duration + this many seconds later, so a transition is
-    /// never hung by the scratch.
+    /// (AVAudioPlayer.duration — 0.7–1.2 s across the two bundled variants);
+    /// if the delegate never fires (odd interruption edge cases) we still
+    /// release the caller duration + this many seconds later, so a transition
+    /// is never hung by the scratch.
     private static let safetyTimeoutMargin: TimeInterval = 2.0
 
     private var player: AVAudioPlayer?
@@ -41,11 +42,12 @@ final class ScratchPlayer: NSObject, AVAudioPlayerDelegate {
     private override init() { super.init() }
 
     /// Plays one bundled scratch sound. `resource` is the bundle file name
-    /// WITHOUT extension (see ScratchSounds in SettingsStore.swift).
+    /// WITHOUT extension (see ScratchSounds in SettingsStore.swift);
+    /// `volume` is the per-sound playback level (owner-tuned, 0...1).
     /// Returns true iff the sound played to completion. Never throws, never
     /// hangs beyond (file duration + safetyTimeoutMargin).
     @MainActor
-    func playScratch(resource: String) async -> Bool {
+    func playScratch(resource: String, volume: Float) async -> Bool {
         guard !isBusy,
               let url = Bundle.main.url(forResource: resource, withExtension: "wav")
         else { return false }
@@ -55,6 +57,7 @@ final class ScratchPlayer: NSObject, AVAudioPlayerDelegate {
             try session.setCategory(.playback)   // deliberately NOT .mixWithOthers
             try session.setActive(true)
             let player = try AVAudioPlayer(contentsOf: url)
+            player.volume = max(0, min(1, volume))
             player.delegate = self
             self.player = player
             playGeneration += 1
