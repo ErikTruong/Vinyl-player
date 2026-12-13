@@ -154,7 +154,11 @@ struct VinylScreen: View {
             // the now-smooth shelf animations. v0.5.2 (review 3, M3): pause
             // the clock when idle — arm/record are static and the scrub
             // preview is gesture-driven, so nothing visually regresses.
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !vm.isPlaying)) { tl in
+            // v0.6.5: keep it running during the swap choreography — the
+            // arm lift/drop interpolation is clock-driven and the player is
+            // paused throughout the swap.
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0,
+                                    paused: !vm.isPlaying && vm.swapPhase == .idle)) { tl in
                 VinylStage(vm: vm, now: tl.date)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -241,7 +245,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.4")
+                    LabeledContent("App", value: "Vinyl Player 0.6.5")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

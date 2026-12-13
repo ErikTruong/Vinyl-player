@@ -2,6 +2,17 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// v0.6.5 (mockup v23): phases of the song-change choreography driven by
+/// PlayerViewModel.intermission. VinylStage maps each phase to a visual:
+/// armLift = arm parks (0.35 s), rolling = both records roll (0.7 s),
+/// armDrop = arm returns (0.4 s), idle = single record as before.
+enum SwapPhase: Equatable {
+    case idle
+    case armLift
+    case rolling
+    case armDrop
+}
+
 @MainActor
 final class PlayerViewModel: ObservableObject {
     // Published playback state
@@ -26,6 +37,16 @@ final class PlayerViewModel: ObservableObject {
     /// v0.5.9: Smart Shuffle (shuffle_mode=smart). NOT reported by
     /// /me/player — app-local state, re-applied after every context play.
     @Published var shuffleSmart = false
+
+    /// v0.6.5 (mockup v23): song-change choreography phase. VinylStage
+    /// renders the two-record wheel roll whenever this is not .idle.
+    @Published var swapPhase: SwapPhase = .idle
+    /// true = next (old record rolls off toward the LEFT), false = previous.
+    @Published var swapForward = true
+    /// Snapshot of the OUTGOING track taken when the swap starts, so the
+    /// rolling-off record keeps the OLD artwork even after the poller
+    /// advances `track` mid-roll. The incoming record binds to live `track`.
+    @Published var swapOutgoing: Track?
 
     /// Tracks of the playing context, fetched as the Up Next fallback when the
     /// queue endpoint comes back empty (free accounts).
@@ -267,7 +288,7 @@ final class PlayerViewModel: ObservableObject {
                     // advanced track + play" step because skip() starts the
                     // new track itself; resume is a harmless no-op if it
                     // already auto-advanced and is playing.
-                    Task { await self.intermission { await self.skip(forward: true) } }
+                    Task { await self.intermission(forward: true) { await self.skip(forward: true) } }
                 } else if endedWatchStart == nil {
                     endedWatchStart = Date()
                 }
@@ -410,8 +431,8 @@ final class PlayerViewModel: ObservableObject {
         return URL(string: "https://open.spotify.com/\(parts[1])/\(parts[2])")
     }
 
-    func next() { Task { await intermission { await self.skip(forward: true) } } }
-    func previous() { Task { await intermission { await self.skip(forward: false) } } }
+    func next() { Task { await intermission(forward: true) { await self.skip(forward: true) } } }
+    func previous() { Task { await intermission(forward: false) { await self.skip(forward: false) } } }
 
     // MARK: - v0.6.3 needle-scratch intermission
 
@@ -420,25 +441,56 @@ final class PlayerViewModel: ObservableObject {
     /// (no stacked scratches).
     private var intermissionInFlight = false
 
-    /// Plays the selected bundled record-scratch sound between songs: pause
-    /// Spotify → scratch (the file's real length — 0.7–1.2 s across the two
-    /// bundled variants, safely under the ~10 s device-deregister window) →
-    /// run `action` (the existing skip/advance logic — NOT duplicated here)
-    /// → resume play. Skips straight to `action` when the setting is off or
-    /// the app is backgrounded (the sound plays from THIS app, so it can't
-    /// be heard in the background anyway). A scratch failure never blocks
-    /// the transition — playScratch() just returns false and we continue.
-    func intermission(then action: @escaping () async -> Void) async {
+    /// v0.6.3 needle-scratch intermission, v0.6.5 restructured into the
+    /// mockup-v23 choreography timeline (all v0.6.3 guards kept):
+    ///
+    ///   t=0      pause Spotify, snapshot the outgoing track, arm lifts off
+    ///            the record (0.35 s) and the scratch sound starts — the
+    ///            scratch is FIRE-AND-FORGET now (bundled files are 0.7/1.2 s,
+    ///            they end inside the window; we no longer await them).
+    ///   t=0.35   both records roll simultaneously (0.7 s) AND `action` (the
+    ///            existing skip/advance logic — NOT duplicated here) fires
+    ///            concurrently: Spotify advances while paused.
+    ///   t=1.05   arm drops onto the new record (0.4 s).
+    ///   t=1.45   swap done → resume play (after `action` completes, so play
+    ///            can never race ahead of a slow skip fallback).
+    ///
+    /// Total pause ≈ 1.45 s + API latency — one sixth of the ~10 s
+    /// device-deregister window. Skips straight to `action` (instant swap,
+    /// no animation) when the setting is off or the app is backgrounded.
+    /// A scratch failure never blocks the transition — playScratch() just
+    /// returns false and the visuals keep rolling.
+    func intermission(forward: Bool, then action: @escaping () async -> Void) async {
         guard SettingsStore.shared.scratchEnabled,
               UIApplication.shared.applicationState == .active   // main actor: safe here
         else { await action(); return }
         guard !intermissionInFlight else { return }
         intermissionInFlight = true
-        defer { intermissionInFlight = false }
+        defer {
+            intermissionInFlight = false
+            swapPhase = .idle          // belt-and-braces: never strand the stage mid-swap
+            swapOutgoing = nil
+        }
+        // Freeze the spin NOW (before the pause API round-trip): same
+        // optimistic capture togglePlay uses. spinAngle() is constant while
+        // isPlaying is false, so both swapping records hold still on the roll.
+        spinBaseAngle = spinAngle(at: Date()); spinBaseDate = Date()
+        isPlaying = false
         await run { try await $0.pause() }
+        swapForward = forward
+        swapOutgoing = track           // outgoing record keeps the OLD art
+        swapPhase = .armLift
         let sound = ScratchSounds.lookup(SettingsStore.shared.scratchSound)
-        _ = await scratch.playScratch(resource: sound.file, volume: sound.volume)   // false = silent intermission, keep going
-        await action()
+        Task { _ = await self.scratch.playScratch(resource: sound.file, volume: sound.volume) }
+        try? await Task.sleep(nanoseconds: 350_000_000)   // arm lift
+        swapPhase = .rolling
+        let actionTask = Task { await action() }         // skip fires while paused
+        try? await Task.sleep(nanoseconds: 700_000_000)   // both records roll
+        swapPhase = .armDrop
+        try? await Task.sleep(nanoseconds: 400_000_000)   // arm drop
+        swapPhase = .idle
+        swapOutgoing = nil
+        await actionTask.value         // never resume before the advance landed
         await run { try await $0.play(uri: nil) }
     }
 

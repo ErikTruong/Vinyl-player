@@ -190,6 +190,9 @@ struct Tonearm: View {
     /// while paused — the frame clock is frozen then, so a sweep could not
     /// be interpolated; snapping is gap-free by construction).
     var animate: Bool = true
+    /// v0.6.5: sweep length for park↔play transitions. Default 0.35 s;
+    /// VinylStage passes 0.4 s for the choreographed arm drop (mockup v23).
+    var sweepDuration: Double = 0.35
     /// The stage frame clock — `shown` is a pure function of this, so the
     /// arm path and headshell can never disagree.
     let now: Date
@@ -205,10 +208,9 @@ struct Tonearm: View {
     @State private var animFrom: Double = -1     // fraction at sweep start
     @State private var animTarget: Double = -1   // fraction at sweep end
     @State private var animStart = Date.distantPast
-    private let animDuration = 0.35
 
     private func shownAt(_ date: Date) -> Double {
-        let t = min(max(date.timeIntervalSince(animStart) / animDuration, 0), 1)
+        let t = min(max(date.timeIntervalSince(animStart) / max(sweepDuration, 0.001), 0), 1)
         return animFrom + (animTarget - animFrom) * t
     }
 
@@ -236,7 +238,7 @@ struct Tonearm: View {
         // sweep's target (no restart); real jumps (seek, park, unpark) always
         // retarget from the current presentation.
         if !initial, animate, abs(target - animTarget) < 0.002,
-           animStart.addingTimeInterval(animDuration) > Date() {
+           animStart.addingTimeInterval(sweepDuration) > Date() {
             animTarget = target
             return
         }
@@ -339,6 +341,42 @@ struct Tonearm: View {
     }
 }
 
+// MARK: - v0.6.5 wheel-roll driver (mockup v23)
+
+/// ONE Animatable value drives BOTH the roll offset and the wheel rotation,
+/// derived from the same animated progress inside body — so the wheel
+/// physics (deg = x/R·180/π) can never desync from the translation.
+/// (ConcurrentAnimator / keyframe animators are iOS 17; this is the iOS-16
+/// way: animate a single CGFloat with withAnimation and derive everything
+/// from it in one place.)
+///
+/// progress 0→1 animates x from `start` to `end`:
+///   outgoing: start 0,        end ∓W  (rolls off toward the leading edge)
+///   incoming: start ±W,       end 0   (rolls in from the opposite edge)
+/// with W = diameter + 40 (mockup: "roll just past one diameter").
+struct RecordRoll: ViewModifier, Animatable {
+    var progress: CGFloat
+    let start: CGFloat
+    let end: CGFloat
+    let radius: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let x = start + (end - start) * progress
+        // rolling distance x over radius R turns the disc by x/R radians
+        // v0.6.5 review F1: sign matches mockup v23 (rot = +x/r) — a wheel
+        // rolling LEFT (x<0) must turn counter-clockwise (negative degrees).
+        let deg = Double(x / radius) * (180.0 / Double.pi)
+        return content
+            .offset(x: x, y: 0)
+            .rotationEffect(.degrees(deg))
+    }
+}
+
 // MARK: - Stage (record + arm + scrub gesture)
 
 struct VinylStage: View {
@@ -347,13 +385,31 @@ struct VinylStage: View {
     @ObservedObject private var tintStore = TintStore.shared
     let now: Date
 
+    /// v0.6.5: the ONE animated value of the swap roll (0 = parked,
+    /// 1 = fully rolled). withAnimation(.easeInOut(duration: 0.7)) on the
+    /// .rolling phase change drives it; RecordRoll derives offset AND wheel
+    /// rotation from it, so the two can never separate.
+    @State private var rollProgress: CGFloat = 0
+
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
             let R = side * 0.40
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
             let fraction = Double(vm.liveProgressMs(at: now)) / Double(max(vm.durationMs, 1))
-            let armPos: ArmPosition = vm.hasSession ? .at(Double(min(max(fraction, 0), 1))) : .parked
+            let clamped = min(max(fraction, 0), 1)
+            let swapping = vm.swapPhase != .idle
+            // v0.6.5: during the swap the arm is choreographed — parked for
+            // lift+roll, back onto the (new) record for the drop.
+            let armPos: ArmPosition = {
+                if vm.swapPhase == .armDrop { return .at(clamped) }
+                if swapping { return .parked }
+                return vm.hasSession ? .at(clamped) : .parked
+            }()
+            // mockup v23: W = d + 40 — roll just past one diameter so both
+            // records stay visible during the crossover.
+            let W = R * 2 + 40
+            let dir: CGFloat = vm.swapForward ? 1 : -1
 
             ZStack {
                 // v0.5.6: cover-tinted underglow — a static soft halo plus a
@@ -363,17 +419,58 @@ struct VinylStage: View {
                 underglow(diameter: R * 2, angle: vm.spinAngle(at: now))
                     .position(center)
 
-                VinylRecord(diameter: R * 2,
-                            angle: vm.spinAngle(at: now),
-                            artworkURL: vm.track?.artworkURL,
-                            recordStyle: settings.recordStyle)
-                    .position(center)
+                if swapping {
+                    // v0.6.5 (mockup v23): TWO records roll simultaneously.
+                    // Spin is frozen for both (intermission set isPlaying
+                    // false, so spinAngle() is constant) — the roll rotation
+                    // from RecordRoll is the only motion. The incoming
+                    // record binds to the LIVE track: when the poller notices
+                    // the skip mid-roll its artwork updates in place (the
+                    // existing ArtworkView placeholder covers a not-yet-
+                    // cached cover — the animation never waits on artwork).
+                    // v0.6.5 review F2: NO fallback to the live track's art —
+                    // an outgoing track without artwork shows the placeholder,
+                    // never the incoming song's cover.
+                    VinylRecord(diameter: R * 2,
+                                angle: vm.spinAngle(at: now),
+                                artworkURL: vm.swapOutgoing?.artworkURL,
+                                recordStyle: settings.recordStyle)
+                        .modifier(RecordRoll(progress: rollProgress,
+                                             start: 0, end: -dir * W, radius: R))
+                        .position(center)
+                    VinylRecord(diameter: R * 2,
+                                angle: vm.spinAngle(at: now),
+                                artworkURL: vm.track?.artworkURL,
+                                recordStyle: settings.recordStyle)
+                        .modifier(RecordRoll(progress: rollProgress,
+                                             start: dir * W, end: 0, radius: R))
+                        .position(center)
+                } else {
+                    VinylRecord(diameter: R * 2,
+                                angle: vm.spinAngle(at: now),
+                                artworkURL: vm.track?.artworkURL,
+                                recordStyle: settings.recordStyle)
+                        .position(center)
+                }
 
                 Tonearm(center: center, radius: R, position: armPos,
                         needle: settings.needle,
-                        animate: !vm.scrubbing && vm.isPlaying,
+                        animate: !vm.scrubbing && (vm.isPlaying || swapping),
+                        sweepDuration: vm.swapPhase == .armDrop ? 0.4 : 0.35,
                         now: now)
                     .gesture(scrub(center: center, radius: R))
+            }
+            .onChange(of: vm.swapPhase) { phase in
+                // iOS-16-safe choreography driver: single CGFloat, one
+                // withAnimation per phase change (no keyframe animators).
+                switch phase {
+                case .idle, .armLift:
+                    rollProgress = 0
+                case .rolling:
+                    withAnimation(.easeInOut(duration: 0.7)) { rollProgress = 1 }
+                case .armDrop:
+                    rollProgress = 1
+                }
             }
             .overlay(alignment: .top) {
                 if vm.scrubbing, let ms = vm.scrubPreviewMs {
@@ -432,7 +529,9 @@ struct VinylStage: View {
     private func scrub(center: CGPoint, radius R: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard vm.hasSession else { return }
+                // v0.6.5: drag-to-seek is dead while the swap choreography
+                // runs — the arm is choreographed, not scrubbable.
+                guard vm.hasSession, vm.swapPhase == .idle else { return }
                 // Invert the rigid-arm kinematics: touch angle → play fraction.
                 let g = ArmGeometry(center: center, radius: R)
                 let f = g.fraction(for: value.location)

@@ -726,3 +726,62 @@ the picker. ScratchSoundOption gains a per-sound volume (applied via
 AVAudioPlayer.volume); default selection is now Needle Drop; stale stored keys
 from v0.6.3 fall back through ScratchSounds.lookup to all[0]. Durations
 unchanged (1.2 s / 0.7 s) so the deregister-window analysis still holds.
+
+## 2026-12-13 — v0.6.5: v23 song-change choreography ported to SwiftUI
+
+Owner-approved mockup-v23 transition() ported to the folded player
+(VinylStage is shared with the unfolded layout — same view, so the
+choreography runs there too; no static layout changed).
+
+Timeline (PlayerViewModel.intermission, restructured into a phase
+state machine; all v0.6.3 guards kept — scratchEnabled gate, foreground
+gate, intermissionInFlight busy flag with defer, never-block-on-scratch):
+- t=0.00  pause Spotify + optimistic spin freeze (spinBase capture +
+  isPlaying=false, same pattern as togglePlay) + snapshot the outgoing
+  track into swapOutgoing + swapPhase = .armLift (arm parks, 0.35 s) +
+  scratch sound starts FIRE-AND-FORGET.
+- t=0.35  swapPhase = .rolling — BOTH records roll simultaneously for
+  0.7 s — and the existing skip action fires CONCURRENTLY (Spotify
+  advances while paused; zero bookkeeping duplicated).
+- t=1.05  swapPhase = .armDrop (arm returns, 0.4 s).
+- t=1.45  swapPhase = .idle → play() fires — but only after the skip
+  Task completes, so play can never race ahead of the skip fallback
+  path (its 600 ms re-check + sample can stretch the pause to ~2.2 s;
+  still one fifth of the window).
+
+Why the skip now fires at ARM LIFT instead of after the scratch: the
+bundled sounds are 0.7/1.2 s and end inside the animation window, so
+awaiting the sound before the skip only added dead time. Pause budget:
+~1.45 s + API latency vs the ~10 s device-deregister window — the whole
+choreography is ~15% of the budget, and the visuals never touch Spotify.
+
+Wheel-roll coupling (iOS 16, no ConcurrentAnimator/keyframe animators):
+ONE @State CGFloat rollProgress animated with withAnimation(.easeInOut
+(duration: 0.7)) on the .rolling phase change, consumed by a single
+Animatable ViewModifier (RecordRoll: animatableData = progress) that
+derives BOTH offset(x) and rotationEffect(deg = x/R·180/π) from the
+same interpolated value inside body — the wheel physics can never
+desync from the translation (same class of bug as the v0.5.6 arm/
+headshell desync). Travel W = diameter + 40 (mockup): outgoing rolls
+0 → ∓W (next = left, previous = right, swapForward), incoming rolls
+±W → 0.
+
+Outgoing snapshot: swapOutgoing holds the Track at swap start so the
+rolling-off record keeps the OLD artwork while the incoming record
+binds to the LIVE vm.track and updates when the poller notices the
+skip (uncached art shows the existing ArtworkView placeholder — the
+animation never waits on artwork). Natural-end path: the watchdog only
+fires while the OLD track is still current (an auto-advance would set
+isPlaying and disarm it), so the snapshot is the ended track; if the
+poller advanced the track during the pause round-trip before the
+snapshot, the outgoing record shows the NEW art (one-behind visual,
+harmless).
+
+Other: drag-to-seek disabled while swapPhase != .idle (arm is
+choreographed, not scrubbable); TimelineView clock now also runs while
+swapping (paused: !isPlaying && swapPhase == .idle) because the arm
+lift/drop interpolation is clock-driven and the player is paused
+throughout; Tonearm gains a sweepDuration parameter (0.4 s for the
+arm drop, default 0.35 s); spin is frozen for both swapping records
+(isPlaying false ⇒ spinAngle constant) and resumes when .idle + play.
+About ▸ 0.6.5.
