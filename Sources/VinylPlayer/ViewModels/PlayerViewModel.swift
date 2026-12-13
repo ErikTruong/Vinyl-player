@@ -256,7 +256,18 @@ final class PlayerViewModel: ObservableObject {
                 if let t0 = endedWatchStart, Date().timeIntervalSince(t0) > 3 {
                     endedHandledFor = id
                     endedWatchStart = nil
-                    Task { await self.skip(forward: true) }
+                    // v0.6.3: natural end routes through the scratch
+                    // intermission. Insertion point rationale: this single
+                    // skip(forward:) call is where BOTH end flavors
+                    // (paused-at-end, progress-reset-at-0) already funnel,
+                    // and skip() owns all advance bookkeeping (next() API,
+                    // Up Next / playFromQueue fallback, history) — wrapping
+                    // HERE duplicates zero logic. The intermission's
+                    // pause→scratch→skip→resume covers the "seek 0 of the
+                    // advanced track + play" step because skip() starts the
+                    // new track itself; resume is a harmless no-op if it
+                    // already auto-advanced and is playing.
+                    Task { await self.intermission { await self.skip(forward: true) } }
                 } else if endedWatchStart == nil {
                     endedWatchStart = Date()
                 }
@@ -399,8 +410,37 @@ final class PlayerViewModel: ObservableObject {
         return URL(string: "https://open.spotify.com/\(parts[1])/\(parts[2])")
     }
 
-    func next() { Task { await skip(forward: true) } }
-    func previous() { Task { await skip(forward: false) } }
+    func next() { Task { await intermission { await self.skip(forward: true) } } }
+    func previous() { Task { await intermission { await self.skip(forward: false) } } }
+
+    // MARK: - v0.6.3 needle-scratch intermission
+
+    private let scratch = ScratchPlayer.shared
+    /// One intermission at a time — taps arriving mid-scratch are dropped
+    /// (no stacked scratches).
+    private var intermissionInFlight = false
+
+    /// Plays the selected bundled record-scratch sound between songs: pause
+    /// Spotify → scratch (the file's real length, 0.7–3.0 s across the five
+    /// variants — all safely under the ~10 s device-deregister window) →
+    /// run `action` (the existing skip/advance logic — NOT duplicated here)
+    /// → resume play. Skips straight to `action` when the setting is off or
+    /// the app is backgrounded (the sound plays from THIS app, so it can't
+    /// be heard in the background anyway). A scratch failure never blocks
+    /// the transition — playScratch() just returns false and we continue.
+    func intermission(then action: @escaping () async -> Void) async {
+        guard SettingsStore.shared.scratchEnabled,
+              UIApplication.shared.applicationState == .active   // main actor: safe here
+        else { await action(); return }
+        guard !intermissionInFlight else { return }
+        intermissionInFlight = true
+        defer { intermissionInFlight = false }
+        await run { try await $0.pause() }
+        let file = ScratchSounds.lookup(SettingsStore.shared.scratchSound).file
+        _ = await scratch.playScratch(resource: file)   // false = silent intermission, keep going
+        await action()
+        await run { try await $0.play(uri: nil) }
+    }
 
     /// v0.5.6: when Spotify's next/previous no-ops (bare-URI plays leave a
     /// context-less player — the owner's "it just pauses the song" report),

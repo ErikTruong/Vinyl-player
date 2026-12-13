@@ -11,6 +11,10 @@ final class SettingsStore: ObservableObject {
     @AppStorage("recordStyle") var recordStyle: String = RecordStyle.blackKey { didSet { objectWillChange.send() } }
     @AppStorage("spinDirection") var spinDirection: String = SpinDirection.normalKey { didSet { objectWillChange.send() } }
     @AppStorage("tintEnabled") var tintEnabled: Bool = true { didSet { objectWillChange.send() } }
+    /// v0.6.3: needle-scratch intermission between songs (default on).
+    @AppStorage("scratchEnabled") var scratchEnabled: Bool = true { didSet { objectWillChange.send() } }
+    /// v0.6.3: which scratch sound plays (ScratchSounds key, default wikiwiki).
+    @AppStorage("scratchSound") var scratchSound: String = ScratchSounds.wikiwikiKey { didSet { objectWillChange.send() } }
 
     private init() {
         // v0.5.5: the "Lava Lamp" record style was removed by owner request —
@@ -91,6 +95,33 @@ enum SpinDirection {
         SpinOption(key: normalKey, name: "33⅓ RPM", symbol: "arrow.clockwise"),
         SpinOption(key: reverseKey, name: "Reverse", symbol: "arrow.counterclockwise"),
     ]
+}
+
+// MARK: - Scratch sounds (v0.6.3)
+
+struct ScratchSoundOption: Identifiable {
+    let key: String
+    let name: String      // Settings picker label
+    let file: String      // bundle resource name (no extension)
+    var id: String { key }
+}
+
+/// The five synthesized scratch variants bundled in Resources/. `file`
+/// maps to Bundle.main.url(forResource:withExtension:"wav").
+enum ScratchSounds {
+    static let wikiwikiKey = "wikiwiki"
+
+    static let all: [ScratchSoundOption] = [
+        ScratchSoundOption(key: "wikiwiki",  name: "Wiki-Wiki (2.2s)",   file: "scratch_1_wikiwiki"),
+        ScratchSoundOption(key: "needledrop", name: "Needle Drop (1.2s)", file: "scratch_2_needledrop"),
+        ScratchSoundOption(key: "backspin",  name: "Backspin (1.0s)",    file: "scratch_3_backspin"),
+        ScratchSoundOption(key: "chirp",     name: "Chirp (0.7s)",       file: "scratch_4_chirp"),
+        ScratchSoundOption(key: "solo",      name: "DJ Solo (3.0s)",     file: "scratch_5_solo"),
+    ]
+
+    static func lookup(_ key: String) -> ScratchSoundOption {
+        all.first { $0.key == key } ?? all[0]
+    }
 }
 
 // MARK: - Color helper

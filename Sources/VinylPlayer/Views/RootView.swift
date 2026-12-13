@@ -180,7 +180,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Customization") {
+                Section {
                     groupTitle("Needle style")
                     LazyVGrid(columns: tileColumns, spacing: 10) {
                         ForEach(NeedleStyle.all, id: \.key) { style in
@@ -221,13 +221,27 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
 
                     Toggle("Cover-tinted background", isOn: $settings.tintEnabled)
+                    Toggle("Needle scratch between songs", isOn: $settings.scratchEnabled)
+                    // v0.6.3: only relevant while the scratch is on.
+                    if settings.scratchEnabled {
+                        Picker("Scratch sound", selection: $settings.scratchSound) {
+                            ForEach(ScratchSounds.all) { sound in
+                                Text(sound.name).tag(sound.key)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                } header: {
+                    Text("Customization")
+                } footer: {
+                    Text("The scratch sound plays from this app, so it only sounds while Vinyl Player is in the foreground.")
                 }
 
                 Section("Account") {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.2")
+                    LabeledContent("App", value: "Vinyl Player 0.6.3")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

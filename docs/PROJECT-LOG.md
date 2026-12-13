@@ -666,3 +666,50 @@ in-person shelf screenshot:
    TintedBackground modifier (tint ?? near-black, 0.5 s animation kept
    scoped to the background view per review #20 m3). Opaque List
    backgrounds hidden with scrollContentBackground(.hidden) (iOS 16).
+
+## 2026-12-13 — v0.6.3: needle-scratch intermission (5 selectable sounds)
+
+Owner feature: when transitioning between songs, a record-scratch sound
+plays FROM THIS APP while Spotify is paused, then the next song starts —
+a vinyl-player touch that fits the app's whole conceit. Owner follow-up:
+FIVE scratch variants, selectable in Settings.
+
+Implementation:
+- Sources/VinylPlayer/Resources/scratch_1_wikiwiki.wav (2.2 s),
+  scratch_2_needledrop.wav (1.2 s), scratch_3_backspin.wav (1.0 s),
+  scratch_4_chirp.wav (0.7 s), scratch_5_solo.wav (3.0 s) — all
+  SYNTHESIZED in-house (44.1 kHz mono 16-bit), so there is no
+  licensing/copyright exposure. XcodeGen's `sources: - Sources` bundles
+  them automatically as resources; no project.yml change needed.
+- Services/ScratchPlayer.swift — AVAudioPlayer wrapper. Activates the
+  audio session (.playback, deliberately NOT .mixWithOthers — Spotify is
+  paused anyway), plays the SELECTED file, then deactivates with
+  .notifyOthersOnDeactivation so Spotify's device resumes cleanly.
+  async playScratch(resource:) -> Bool resolves when the file's REAL
+  duration elapses (AVAudioPlayer.duration — never hardcoded), or FALSE
+  immediately on any failure (missing file, session error, decode error,
+  interruption, duration+2 s safety timeout) — a scratch failure NEVER
+  blocks a transition. Re-entrancy guarded (one scratch at a time).
+- SettingsStore.scratchEnabled (UserDefaults, default ON) +
+  scratchSound (String key, default "wikiwiki"). Settings ▸
+  Customization: "Needle scratch between songs" Toggle + a menu-style
+  "Scratch sound" Picker (Wiki-Wiki / Needle Drop / Backspin / Chirp /
+  DJ Solo), shown only while the toggle is on, with a footer explaining
+  the foreground-only caveat.
+- PlayerViewModel.intermission(then:) — pause Spotify → scratch → run the
+  existing action → resume play. Wired into next(), previous(), and the
+  v0.5.7/0.5.8 end-of-track watchdog (the single skip(forward: true) call
+  both end-detection flavors funnel through — zero duplicated advance
+  logic; the resume covers the seek-0-and-play step because skip() starts
+  the new track itself). A busy flag (intermissionInFlight) drops extra
+  taps mid-scratch — scratches never stack.
+
+Rationale for the durations (0.7–3.0 s): Spotify deregisters an idle
+device after ~10 s of pause, which would kill remote control; every
+variant is safely under that window. On natural end the first ~0.5–1 s of
+the new track gets swallowed by the scratch — accepted, it masks the seam.
+
+CAVEAT (also in the Settings footer): the sound plays from THIS app, so
+it is only heard while Vinyl Player is in the foreground. Backgrounded →
+the intermission wrapper runs the transition silently (foreground check
+via UIApplication.shared.applicationState on the main actor).
