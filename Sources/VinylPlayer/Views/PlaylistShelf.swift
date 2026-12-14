@@ -74,6 +74,10 @@ final class SleevePaletteStore: ObservableObject {
     private var cache: [String: SleevePalette] = [:]
     private var requested = Set<String>()
 
+    /// v0.6.10: CIContext creation is heavyweight (GPU context) — share one.
+    /// CIContext is documented thread-safe; sample() runs off-main.
+    nonisolated private static let ciContext = CIContext(options: nil)
+
     private init() {}
 
     func palette(for playlist: Playlist) -> SleevePalette {
@@ -115,7 +119,7 @@ final class SleevePaletteStore: ObservableObject {
         filter.extent = ci.extent
         guard let output = filter.outputImage else { return nil }
         var bitmap = [UInt8](repeating: 0, count: 4)
-        CIContext(options: nil).render(output,
+        Self.ciContext.render(output,
                                        toBitmap: &bitmap,
                                        rowBytes: 4,
                                        bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
@@ -193,6 +197,37 @@ enum ShelfGeometry {
     }
 }
 
+/// v0.6.10: the sleeve spine, extracted from RecordSleeve so gyro tilt
+/// (tilt changes at up to 30 Hz) cannot force its gradient/text/shadow to
+/// re-render — none of SpineFace's inputs depend on tilt, so SwiftUI skips
+/// its body and only the parent's rotation3DEffect transform updates.
+/// Identical view tree to the old inline `spine`.
+private struct SpineFace: View {
+    let name: String
+    let height: CGFloat
+    let palette: SleevePalette
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [palette.dark, palette.light, palette.dark],
+                           startPoint: .leading, endPoint: .trailing)
+            Text(name)
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(.white.opacity(0.95))
+                .fixedSize()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .rotationEffect(.degrees(90))
+                .frame(height: height - 16)
+        }
+        .frame(width: ShelfGeometry.spineW, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .overlay(RoundedRectangle(cornerRadius: 2)
+            .stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.55), radius: 10, x: 6, y: 8)
+    }
+}
+
 struct RecordSleeve: View {
     let playlist: Playlist
     let height: CGFloat
@@ -244,24 +279,12 @@ struct RecordSleeve: View {
     }
 
     private var spine: some View {
-        let p = palettes.palette(for: playlist)
-        return ZStack {
-            LinearGradient(colors: [p.dark, p.light, p.dark],
-                           startPoint: .leading, endPoint: .trailing)
-            Text(playlist.name)
-                .font(.system(size: 10.5, weight: .bold))
-                .foregroundStyle(.white.opacity(0.95))
-                .fixedSize()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .rotationEffect(.degrees(90))
-                .frame(height: height - 16)
-        }
-        .frame(width: spineW, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 2))
-        .overlay(RoundedRectangle(cornerRadius: 2)
-            .stroke(Color.white.opacity(0.12), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.55), radius: 10, x: 6, y: 8)
+        // v0.6.10: extracted so gyro-tilt frames (which change `tilt` at up
+        // to 30 Hz) do NOT re-render the gradient + text + radius-10 shadow.
+        // SpineFace's inputs are tilt-free, so SwiftUI skips its body and
+        // only the rotation3DEffect transform updates while tilting.
+        SpineFace(name: playlist.name, height: height,
+                  palette: palettes.palette(for: playlist))
     }
 
     /// Reports the sleeve's layout frame in the shelf coordinate space so

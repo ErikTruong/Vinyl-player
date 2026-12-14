@@ -17,6 +17,10 @@ final class TintStore: ObservableObject {
     private var cache: [String: Color] = [:]
     private var requestURL: String?
 
+    /// v0.6.10: CIContext creation is heavyweight (GPU context) — share one.
+    /// CIContext is documented thread-safe; averageColor runs off-main.
+    nonisolated private static let ciContext = CIContext(options: nil)
+
     private init() {}
 
     /// Recompute the tint for `url` (nil clears it). Stale responses are dropped.
@@ -53,7 +57,7 @@ private extension TintStore {
         guard let output = filter.outputImage else { return nil }
 
         var bitmap = [UInt8](repeating: 0, count: 4)
-        let context = CIContext(options: nil)
+        let context = Self.ciContext
         context.render(output,
                        toBitmap: &bitmap,
                        rowBytes: 4,

@@ -108,9 +108,11 @@ final class PlayerViewModel: ObservableObject {
     private let auth = AuthManager.shared
 
     /// Spin direction from Settings (v0.2 customization).
-    private var spinSign: Double {
-        UserDefaults.standard.string(forKey: "spinDirection") == SpinDirection.reverseKey ? -1 : 1
-    }
+    /// v0.6.10 efficiency: spinAngle() runs 1–4× per animation frame inside
+    /// the TimelineView clock — reading UserDefaults per frame was pure waste.
+    /// Cached here and refreshed once per poll tick (sample() top); a spin-
+    /// direction change in Settings takes effect within 1 s, imperceptible.
+    private var cachedSpinSign: Double = SettingsStore.shared.spinSign
 
     var fraction: Double {
         let target = scrubPreviewMs ?? progressMs
@@ -119,7 +121,7 @@ final class PlayerViewModel: ObservableObject {
 
     func spinAngle(at date: Date) -> Double {
         guard isPlaying else { return spinBaseAngle }
-        return spinBaseAngle + date.timeIntervalSince(spinBaseDate) * 200.0 * spinSign // 33⅓ RPM ≈ 200°/s
+        return spinBaseAngle + date.timeIntervalSince(spinBaseDate) * 200.0 * cachedSpinSign // 33⅓ RPM ≈ 200°/s
     }
 
     // MARK: - Up Next (v0.3: queue with context fallback)
@@ -146,7 +148,42 @@ final class PlayerViewModel: ObservableObject {
     /// Up Next list: current track first (if any), then locally-queued adds
     /// (Spotify plays those before the queue's next track), then the real
     /// queue / playlist continuation, deduped.
+    /// v0.6.10 efficiency: memoized. This runs a full filter + Set + seeded
+    /// shuffle over up to 1000 context tracks, and views re-access it on
+    /// every publish (1/s idle, 6.7/s during the truth-wait). The key below
+    /// captures EVERY input the computation reads; a hit returns the exact
+    /// same array (the seeded shuffle is deterministic). queueIDs is exact
+    /// (≤30 items) and queueArt counts how many queue items HAVE artwork —
+    /// review #65 F1: the v0.5.5 queue-artwork backfill replaces queueItems
+    /// with same-id, art-enriched copies, so ids alone would keep a stale
+    /// artless array cached. ctxCount is the contextItems discriminator:
+    /// content only changes via full replace (a same-count external playlist
+    /// edit is the known, self-healing-on-next-change residual, #65 F2).
+    private struct UpNextKey: Equatable {
+        let curID: String?
+        let shuffle: Bool
+        let ctxURI: String?
+        let ctxLoaded: String?
+        let ctxCount: Int
+        let queueIDs: String
+        let queueArt: Int
+        let pendingIDs: String
+    }
+    private var upNextKey: UpNextKey?
+    private var upNextValue: [Track] = []
+
     var upNextItems: [Track] {
+        let key = UpNextKey(
+            curID: track?.id,
+            shuffle: shuffle,
+            ctxURI: context?.uri,
+            ctxLoaded: contextItemsURI,
+            ctxCount: contextItems.count,
+            queueIDs: queueItems.map(\.id).joined(separator: "|"),
+            queueArt: queueItems.reduce(0) { $0 &+ ($1.artworkURL == nil ? 0 : 1) },
+            pendingIDs: locallyQueued.map(\.id).joined(separator: "|")
+        )
+        if key == upNextKey { return upNextValue }
         let curID = track?.id
         let pending = locallyQueued.filter { $0.id != curID }
         let pendingIDs = Set(pending.map(\.id))
@@ -181,7 +218,18 @@ final class PlayerViewModel: ObservableObject {
         }
         out.append(contentsOf: pending)
         out.append(contentsOf: rest.filter { !pendingIDs.contains($0.id) })
+        upNextKey = key
+        upNextValue = out
         return out
+    }
+
+    /// v0.6.10 efficiency: cheap emptiness test for layout gating
+    /// (RootView folded-landscape) — building the full list just to check
+    /// `.isEmpty` wasted the whole filter+shuffle. Equivalent because the
+    /// filters only ever remove the CURRENT track: with track == nil and
+    /// no local adds, every branch of upNextItems reduces to upNextSource.
+    var upNextIsEmpty: Bool {
+        track == nil && locallyQueued.isEmpty && upNextSource.isEmpty
     }
 
     private func rotateToCurrent(_ items: [Track]) -> [Track] {
@@ -197,7 +245,10 @@ final class PlayerViewModel: ObservableObject {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.sample()
+                // v0.6.10: exit cleanly if the VM ever goes away (was:
+                // `await self?.sample()` no-op'd forever at 1 Hz).
+                guard let self else { break }
+                await self.sample()
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
@@ -206,6 +257,10 @@ final class PlayerViewModel: ObservableObject {
     func stopPolling() { pollTask?.cancel(); pollTask = nil }
 
     private func sample() async {
+        // v0.6.10: spin direction refresh — once per tick instead of once
+        // per animation frame (see cachedSpinSign). Before the rate-limit
+        // guard so it still tracks Settings while polling is paused.
+        cachedSpinSign = SettingsStore.shared.spinSign
         guard Date() >= pollPauseUntil else { return }   // honoring Retry-After
         do {
             let token = try await auth.currentToken()
@@ -216,11 +271,18 @@ final class PlayerViewModel: ObservableObject {
             let angleNow = spinAngle(at: Date())   // capture BEFORE isPlaying mutates
             var trackChanged = false
             if let s = state {
-                hasSession = true
+                // v0.6.10 efficiency: @Published fires objectWillChange on
+                // EVERY assignment, even of an equal value — so the old
+                // unconditional writes re-rendered every subscribing view
+                // ~1/s (6.7/s during the truth-wait) while nothing changed.
+                // Guarding each write makes a no-change tick publish nothing.
+                // lastSample stays unconditional (plain var, no publish;
+                // liveProgressMs interpolation depends on it).
                 lastLiveSession = Date()
-                isPlaying = s.isPlaying
-                deviceName = s.device?.name
-                context = s.context
+                if !hasSession { hasSession = true }
+                if isPlaying != s.isPlaying { isPlaying = s.isPlaying }
+                if deviceName != s.device?.name { deviceName = s.device?.name }
+                if context != s.context { context = s.context }
                 if let item = s.item, item.id != track?.id {
                     if let old = track, !suppressHistoryAppend {
                         playHistory.append(old)
@@ -233,10 +295,10 @@ final class PlayerViewModel: ObservableObject {
                     // A locally-queued song just started — it is no longer pending.
                     locallyQueued.removeAll { $0.id == item.id }
                 }
-                if let p = s.progressMs { progressMs = p }
+                if let p = s.progressMs, p != progressMs { progressMs = p }
                 if let sh = s.shuffleState {
-                    shuffle = sh
-                    if !sh { shuffleSmart = false }   // smart implies shuffle on
+                    if sh != shuffle { shuffle = sh }
+                    if !sh, shuffleSmart { shuffleSmart = false }   // smart implies shuffle on
                 }
                 lastSample = Date()
             } else if hasSession, Date().timeIntervalSince(lastLiveSession) < 90 {
@@ -244,8 +306,13 @@ final class PlayerViewModel: ObservableObject {
                 // PAUSE even though the app is still open. Keep the last track
                 // on screen (paused) instead of dropping to the dead panel;
                 // the play button escalates to context-restart if needed.
-                isPlaying = false
-            } else {
+                if isPlaying { isPlaying = false }
+            } else if hasSession || isPlaying || track != nil || context != nil
+                        || !queueItems.isEmpty || !contextItems.isEmpty
+                        || !locallyQueued.isEmpty || !pendingQueueAdds.isEmpty {
+                // v0.6.10: only run the reset when something is still set —
+                // re-assigning nil/[] every second while idle published
+                // ~6 changes per tick for zero state change.
                 hasSession = false
                 isPlaying = false
                 track = nil
@@ -712,16 +779,18 @@ final class PlayerViewModel: ObservableObject {
             // v0.5.5: queue entries can arrive as trimmed track objects with
             // no album images — the panel then shows a wall of identical
             // placeholders. Backfill art from the context track list by id.
+            // v0.6.10: id→album dictionary instead of a linear first(where:)
+            // per queue item (was O(queue × contextItems) ≈ 30k compares).
             if !contextItems.isEmpty, items.contains(where: { $0.artworkURL == nil }) {
+                var artByID: [String: Album] = [:]
+                for t in contextItems where t.album?.bestImage != nil {
+                    artByID[t.id] = t.album
+                }
                 items = items.map { t in
-                    guard t.artworkURL == nil else { return t }
-                    if let src = contextItems.first(where: { $0.id == t.id }),
-                       src.album?.bestImage != nil {
-                        var copy = t
-                        copy.album = src.album
-                        return copy
-                    }
-                    return t
+                    guard t.artworkURL == nil, let album = artByID[t.id] else { return t }
+                    var copy = t
+                    copy.album = album
+                    return copy
                 }
             }
             queueItems = items

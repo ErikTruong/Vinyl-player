@@ -860,3 +860,60 @@ rare timeout path the prediction shows as before (self-correcting via
 the live-truth-wins branch).
 
 About ▸ 0.6.9.
+
+## 2026-12-13 — v0.6.10: whole-project efficiency pass (owner: "make it more efficient without breaking anything")
+
+Three parallel read-only audits (core layer / hot render path / screens &
+stores) converged on the same root causes. This batch = every finding rated
+NONE/LOW risk with zero behavior change; bigger structural items deferred.
+
+**Per-frame (60 fps TimelineView):**
+- `spinAngle()` read UserDefaults 1–4× per frame → `cachedSpinSign`,
+  refreshed once per poll tick (settings change lands ≤1 s).
+- VinylRecord's "static" layers were INLINE in body, so every tick rebuilt
+  them — the grooves Canvas (≈40 strokes) re-ran per frame despite the
+  v0.5.5 comment (an inline Canvas is a fresh view value each evaluation).
+  Extracted DiscBaseLayer / DiscFillLayer / DiscGrooves / RecordLabel /
+  DiscSheen; SwiftUI now skips their bodies while spinning. Identical view
+  tree by construction.
+- Underglow halo (static 5-stop RadialGradient) → UnderglowHalo subview;
+  rotating sweep + mask + blendMode untouched.
+- Shelf gyro tilt re-rendered each spine (gradient+text+shadow) → SpineFace
+  subview with tilt-free inputs.
+
+**Per-second (poll):**
+- `sample()` assigned ~6 @Published fields unconditionally; @Published
+  fires objectWillChange even for equal values → every subscribing view
+  re-rendered 1/s (6.7/s during truth-wait) while nothing changed. Every
+  write now guarded by an inequality check; the idle no-session reset only
+  runs when something is still set.
+- `upNextItems` (O(n) filter + Set + seeded shuffle over up to 1000 tracks)
+  recomputed on EVERY access, 2× per view body. Memoized behind an
+  UpNextKey capturing every input (seeded shuffle is deterministic, so a
+  hit returns the identical array). Review #65 F1: the key also counts
+  queue items WITH artwork (queueArt) — the v0.5.5 backfill replaces queue
+  entries with same-id art-enriched copies, and ids alone would have kept
+  a stale artless list cached (free-account placeholder wall). Added
+  `upNextIsEmpty` for RootView's folded-landscape gate.
+- Queue artwork backfill O(queue×context) → id→album dictionary.
+- Poller loop exits when the VM deallocates (was: 1 Hz no-op forever).
+
+**Per-fetch / misc:**
+- Lossy decode triple-parse: envelope `items` arrays were re-serialized to
+  Data just to re-parse → `lossyArray(_:fromArray:)` decodes the already-
+  parsed elements; dropped the redundant isValidJSONObject pre-check
+  (data(withJSONObject:) throws anyway — same skip semantics).
+- Shared JSONDecoder in SpotifyService; shared CIContext in TintStore and
+  SleevePaletteStore (CIContext creation is a heavyweight GPU context).
+- ImageLoader NSCache was unbounded → 64 MB totalCostLimit + per-image
+  cost (evicted covers re-download via the existing placeholder path).
+
+**Deliberately NOT done** (deferred / declined by audit): poller suppression
+during the truth-wait (touches the freshly-approved choreography window),
+URLCache on player endpoints (would break track-change detection),
+subscription scoping via a shared VM singleton (candidate v0.6.11),
+429-backoff on queue/context refresh (behavior change — owner OK first),
+artwork downsampling (Spotify caps at 640px; cache bound captures the
+memory win).
+
+About ▸ 0.6.10.

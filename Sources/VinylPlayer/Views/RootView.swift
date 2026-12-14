@@ -114,7 +114,7 @@ struct VinylScreen: View {
                 HStack(spacing: 10) {
                     stageColumn
                         .frame(maxWidth: .infinity)
-                    if !vm.upNextItems.isEmpty {
+                    if !vm.upNextIsEmpty {
                         QueueColumn(vm: vm)
                             .frame(width: 118)
                     }
@@ -245,7 +245,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.9")
+                    LabeledContent("App", value: "Vinyl Player 0.6.10")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

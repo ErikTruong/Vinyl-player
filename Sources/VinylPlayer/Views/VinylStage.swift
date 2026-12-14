@@ -25,10 +25,7 @@ struct VinylRecord: View {
             // translucent base under the rotating fill would double the
             // disc's opacity (review #14 m2), so there the shadow rides the
             // rotating fill itself and the base is invisible.
-            Circle().fill(discBase)
-                .overlay(Circle().stroke(Color(white: 0.25), lineWidth: 1))
-                .shadow(color: .black.opacity(recordStyle == RecordStyle.clearKey ? 0 : 0.6),
-                        radius: 18, y: 10)
+            DiscBaseLayer(recordStyle: recordStyle)
 
             // Rotating: disc fill only (sits under the grooves, as before).
             // Review #15 F1: the clear vinyl's shadow rides OUTSIDE the
@@ -38,50 +35,68 @@ struct VinylRecord: View {
             // static base above.
             Group {
                 if recordStyle == RecordStyle.clearKey {
-                    discFill
+                    DiscFillLayer(diameter: diameter, recordStyle: recordStyle,
+                                  artworkURL: artworkURL)
                         .rotationEffect(.degrees(angle))
                         .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
                 } else {
-                    discFill
+                    DiscFillLayer(diameter: diameter, recordStyle: recordStyle,
+                                  artworkURL: artworkURL)
                         .rotationEffect(.degrees(angle))
                 }
             }
 
             // Static: grooves + edge highlight (transparent between strokes).
-            grooves
+            DiscGrooves(grooveColor: recordStyle == RecordStyle.pictureKey
+                        ? Color.black.opacity(0.22)
+                        : Color.white.opacity(0.05))
 
             // Rotating: label + spindle hole, above the grooves.
-            ZStack {
-                ArtworkView(url: artworkURL)
-                    .frame(width: labelDiameter, height: labelDiameter)
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 2))
-
-                Circle()
-                    .fill(Color(white: 0.02))
-                    .frame(width: diameter * 0.022, height: diameter * 0.022)
-            }
-            .rotationEffect(.degrees(angle))
+            RecordLabel(artworkURL: artworkURL, labelDiameter: labelDiameter,
+                        holeDiameter: diameter * 0.022)
+                .rotationEffect(.degrees(angle))
 
             // Static: fixed light sheen, does not spin.
-            Circle().fill(
-                AngularGradient(colors: [.white.opacity(0.10), .clear, .white.opacity(0.05), .clear, .white.opacity(0.10)],
-                                center: .center)
-            ).allowsHitTesting(false)
+            DiscSheen()
         }
         .frame(width: diameter, height: diameter)
     }
+}
+
+// v0.6.10: the angle-independent layers moved into their own View structs.
+// VinylRecord.body re-evaluates EVERY spin frame (angle changes), and inline
+// static layers were rebuilt each tick — the grooves Canvas (≈40 ellipse
+// strokes) re-ran its render closure per frame despite the v0.5.5 comment,
+// because an inline Canvas is a fresh view value every body evaluation.
+// As subviews with tilt/angle-free inputs, SwiftUI skips their bodies and
+// only the rotating fill + label subtrees update per tick. Identical view
+// tree by construction — pure extraction.
+
+private struct DiscBaseLayer: View {
+    let recordStyle: String
 
     /// Static shadow caster under the disc (clear vinyl casts from its own
-    /// rotating fill instead — see body).
+    /// rotating fill instead — see VinylRecord.body).
     private var discBase: Color {
         recordStyle == RecordStyle.clearKey
             ? Color.clear
             : Color(white: 0.07)
     }
 
-    @ViewBuilder
-    private var discFill: some View {
+    var body: some View {
+        Circle().fill(discBase)
+            .overlay(Circle().stroke(Color(white: 0.25), lineWidth: 1))
+            .shadow(color: .black.opacity(recordStyle == RecordStyle.clearKey ? 0 : 0.6),
+                    radius: 18, y: 10)
+    }
+}
+
+private struct DiscFillLayer: View {
+    let diameter: CGFloat
+    let recordStyle: String
+    let artworkURL: String?
+
+    var body: some View {
         switch recordStyle {
         case RecordStyle.clearKey:
             // smoky translucent disc (mockup v14 "clear")
@@ -97,12 +112,13 @@ struct VinylRecord: View {
             Circle().fill(Color(white: 0.07))
         }
     }
+}
 
-    private var grooves: some View {
-        let grooveColor: Color = recordStyle == RecordStyle.pictureKey
-            ? Color.black.opacity(0.22)
-            : Color.white.opacity(0.05)
-        return Canvas { ctx, size in
+private struct DiscGrooves: View {
+    let grooveColor: Color
+
+    var body: some View {
+        Canvas { ctx, size in
             let c = CGPoint(x: size.width / 2, y: size.height / 2)
             let R = size.width / 2
             let labelR = R * 0.475
@@ -115,6 +131,52 @@ struct VinylRecord: View {
             let edge = CGRect(x: 2, y: 2, width: size.width - 4, height: size.height - 4)
             ctx.stroke(Path(ellipseIn: edge), with: .color(.white.opacity(0.16)), lineWidth: 2)
         }
+    }
+}
+
+private struct RecordLabel: View {
+    let artworkURL: String?
+    let labelDiameter: CGFloat
+    let holeDiameter: CGFloat
+
+    var body: some View {
+        ZStack {
+            ArtworkView(url: artworkURL)
+                .frame(width: labelDiameter, height: labelDiameter)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 2))
+
+            Circle()
+                .fill(Color(white: 0.02))
+                .frame(width: holeDiameter, height: holeDiameter)
+        }
+    }
+}
+
+private struct DiscSheen: View {
+    var body: some View {
+        Circle().fill(
+            AngularGradient(colors: [.white.opacity(0.10), .clear, .white.opacity(0.05), .clear, .white.opacity(0.10)],
+                            center: .center)
+        ).allowsHitTesting(false)
+    }
+}
+
+// v0.6.10: the static half of the underglow (see VinylRecord layer notes) —
+// depends only on (tint, size), so spin frames skip its body. The rotating
+// sweep + mask stay inline (they need the angle); blendMode untouched.
+private struct UnderglowHalo: View {
+    let glow: Color
+    let s: CGFloat
+
+    var body: some View {
+        Circle().fill(RadialGradient(
+            stops: [.init(color: glow.opacity(0.34), location: 0.0),
+                    .init(color: glow.opacity(0.30), location: 0.45),
+                    .init(color: glow.opacity(0.18), location: 0.65),
+                    .init(color: glow.opacity(0.07), location: 0.84),
+                    .init(color: glow.opacity(0.0), location: 1.0)],
+            center: .center, startRadius: 0, endRadius: s / 2))
     }
 }
 
@@ -529,13 +591,9 @@ struct VinylStage: View {
         // Disc edge sits at diameter/s = 0.59 of the radius — the opaque
         // record hides everything inside that; the visible falloff is 0.59→1.
         return ZStack {
-            Circle().fill(RadialGradient(
-                stops: [.init(color: glow.opacity(0.34), location: 0.0),
-                        .init(color: glow.opacity(0.30), location: 0.45),
-                        .init(color: glow.opacity(0.18), location: 0.65),
-                        .init(color: glow.opacity(0.07), location: 0.84),
-                        .init(color: glow.opacity(0.0), location: 1.0)],
-                center: .center, startRadius: 0, endRadius: s / 2))
+            // v0.6.10: halo extracted — static per (tint, size), so its body
+            // is skipped on spin frames and its rasterization is cacheable.
+            UnderglowHalo(glow: glow, s: s)
             Circle().fill(AngularGradient(
                 gradient: Gradient(colors: [glow.opacity(0.0), glow.opacity(0.50),
                                             glow.opacity(0.0), glow.opacity(0.22),
