@@ -468,6 +468,16 @@ struct VinylStage: View {
                         .modifier(RecordRoll(progress: rollProgress,
                                              start: dir * W, end: 0, radius: R))
                         .position(center)
+                        // v0.6.9: INVISIBLE during the arm lift. The view
+                        // must exist before .rolling so withAnimation can
+                        // drive its roll, but during armLift + truth-wait
+                        // its art may still be the v0.6.7 guess (the truth
+                        // lands mid-wait) — the owner saw that guess peek
+                        // at the stage edge, then swap to the real cover
+                        // before the roll. Hiding it until .rolling means
+                        // the incoming record only becomes visible at the
+                        // edge WITH THE REAL COVER and rolls straight in.
+                        .opacity(vm.swapPhase == .armLift ? 0 : 1)
                 } else {
                     VinylRecord(diameter: R * 2,
                                 angle: vm.spinAngle(at: now),

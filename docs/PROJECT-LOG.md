@@ -841,3 +841,22 @@ deregister window. Extra sample() calls are the same read-only poll the
 throughout.
 
 About ▸ 0.6.8.
+
+## 2026-12-13 — v0.6.9: the incoming record appears only WITH the real cover
+
+Owner on device (v0.6.8): the sequence was — incoming record peeks in
+wearing the v0.6.7 PREDICTED cover → the truth lands mid truth-wait and
+the cover swaps → then it rolls. Owner wants the correct cover on the
+FIRST visible frame, no mid-flash swap.
+
+Fix: the incoming VinylRecord gets .opacity(swapPhase == .armLift ? 0 : 1).
+It must stay in the view tree during armLift + truth-wait (that is what
+lets withAnimation drive its roll when .rolling starts), but it is now
+INVISIBLE until the phase flips to .rolling — which the v0.6.8 truth-wait
+only reaches after the real track has landed (or the 1.2 s timeout).
+Result: the record first becomes visible at the stage edge already
+wearing the actual next song's cover, then rolls straight in. On the
+rare timeout path the prediction shows as before (self-correcting via
+the live-truth-wins branch).
+
+About ▸ 0.6.9.
