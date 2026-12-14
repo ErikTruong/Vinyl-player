@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct ControlsView: View {
     @ObservedObject var vm: PlayerViewModel
@@ -64,19 +63,10 @@ struct ControlsView: View {
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
-                if msg.contains("device") {
-                    Button("Open Spotify") {
-                        // Prefer the Spotify app deep link; fall back to the web.
-                        if let app = URL(string: "spotify-open://") {
-                            UIApplication.shared.open(app) { opened in
-                                if !opened, let web = URL(string: "https://open.spotify.com") {
-                                    UIApplication.shared.open(web)
-                                }
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
+                // v0.6.14 (owner request): the "Open Spotify" button went
+                // with the device-asleep nags — the remaining status
+                // messages (session expired, rate limit, premium) have no
+                // app-open remedy.
             }
         }
         .foregroundStyle(.primary)

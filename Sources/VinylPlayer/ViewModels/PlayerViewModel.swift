@@ -757,7 +757,7 @@ final class PlayerViewModel: ObservableObject {
                     pollPauseUntil = Date().addingTimeInterval(retry)
                     setStatus(error.localizedDescription)
                 case SpotifyError.noActiveDevice, SpotifyError.restrictionViolated where on:
-                    setStatus("Shuffle needs an active Spotify session — open Spotify and try again")
+                    break // v0.6.14: silent — the reverted toggle IS the feedback
                 default:
                     setStatus(error.localizedDescription)
                 }
@@ -802,7 +802,8 @@ final class PlayerViewModel: ObservableObject {
                 if !pendingQueueAdds.contains(where: { $0.id == track.id }) {
                     pendingQueueAdds.append(track)
                 }
-                setStatus("Spotify is asleep — “\(track.name)” will be queued when it wakes")
+                // v0.6.14: silent — the track already appeared in Up Next
+                // optimistically and flushes when the device wakes.
             } catch {
                 locallyQueued.removeAll { $0.id == track.id }
                 setStatus(error.localizedDescription)
@@ -889,11 +890,14 @@ final class PlayerViewModel: ObservableObject {
             try await action(SpotifyService(token: token))
             shouldSample = true
         } catch SpotifyError.noActiveDevice {
-            setStatus(SpotifyError.noActiveDevice.errorDescription)
+            // v0.6.14 (owner request): the device-asleep "open Spotify"
+            // nags are silent now — the command just no-ops until the
+            // device wakes; polling resumes playback state anyway.
         } catch SpotifyError.premiumRequired {
             setStatus(SpotifyError.premiumRequired.errorDescription)
         } catch SpotifyError.restrictionViolated {
-            setStatus(SpotifyError.restrictionViolated.errorDescription)
+            // v0.6.14: silent too, but KEEP the recovery — the device may
+            // have woken in the meantime, so still sample after a delay.
             sampleDelay = 1_500_000_000
             shouldSample = true   // device may have woken up in the meantime
         } catch SpotifyError.rateLimited(let retry) {

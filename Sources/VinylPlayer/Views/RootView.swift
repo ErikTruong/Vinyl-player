@@ -250,7 +250,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.13")
+                    LabeledContent("App", value: "Vinyl Player 0.6.14")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

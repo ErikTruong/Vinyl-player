@@ -1022,3 +1022,18 @@ CrashReporter removed (file deleted; App init call and RootView alert
 stripped — surgical, nothing else touched). Version string drops the
 -diag suffix: About ▸ 0.6.13. The diag series (0.6.11.1 → 0.6.13-diag)
 is closed; main is production again.
+
+## 2026-12-14 — v0.6.14: device-asleep nags silenced (owner request)
+
+Owner screenshot: orange "Spotify paused command control (device
+asleep or an ad is playing) — open Spotify once, then try again" +
+"Open Spotify" button under the transport row. All "go open Spotify"
+status nags removed: run() catches for noActiveDevice and
+restrictionViolated, the shuffle-revert nag, and the queueAdd
+"will be queued when it wakes" note. Every RECOVERY behavior kept:
+restrictionViolated still re-samples after 1.5 s, queue adds still
+park and flush on wake, shuffle still reverts (the reverted toggle
+is the feedback). The Open Spotify button is gone with them
+(unused UIKit import dropped). Kept: session-expired, premium,
+rate-limit, "Waking Spotify…", and generic error messages — those
+are actionable. About ▸ 0.6.14.
