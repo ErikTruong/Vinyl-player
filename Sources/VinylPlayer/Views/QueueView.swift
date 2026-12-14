@@ -13,7 +13,7 @@ struct QueueView: View {
                 // when /me/player/queue is empty (common on free accounts).
                 ForEach(vm.upNextItems) { track in
                     let isCurrent = track.id == vm.track?.id
-                    Button { vm.playFromQueue(uri: track.uri) } label: {
+                    Button { vm.playFromQueueAnimated(track) } label: {
                         HStack(spacing: 12) {
                             ArtworkView(url: track.artworkURL)
                                 .frame(width: 46, height: 46)
@@ -97,7 +97,7 @@ struct UpNextPanel: View {
                 LazyVStack(spacing: 4) {
                     ForEach(displayItems) { track in
                         let isCurrent = track.id == vm.track?.id
-                        Button { vm.playFromQueue(uri: track.uri) } label: {
+                        Button { vm.playFromQueueAnimated(track) } label: {
                             HStack(spacing: 8) {
                                 ArtworkView(url: track.artworkURL)
                                     .frame(width: 38, height: 38)
@@ -169,7 +169,7 @@ struct QueueStrip: View {
                 HStack(spacing: 10) {
                     ForEach(items) { track in
                         let isCurrent = track.id == vm.track?.id
-                        Button { vm.playFromQueue(uri: track.uri) } label: {
+                        Button { vm.playFromQueueAnimated(track) } label: {
                             VStack(spacing: 3) {
                                 ArtworkView(url: track.artworkURL)
                                     .frame(width: 56, height: 56)
@@ -210,7 +210,7 @@ struct QueueColumn: View {
             VStack(spacing: 8) {
                 ForEach(items) { track in
                     let isCurrent = track.id == vm.track?.id
-                    Button { vm.playFromQueue(uri: track.uri) } label: {
+                    Button { vm.playFromQueueAnimated(track) } label: {
                         HStack(spacing: 8) {
                             ArtworkView(url: track.artworkURL)
                                 .frame(width: 36, height: 36)

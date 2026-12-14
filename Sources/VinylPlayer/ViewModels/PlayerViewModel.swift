@@ -557,7 +557,8 @@ final class PlayerViewModel: ObservableObject {
     /// no animation) when the setting is off or the app is backgrounded.
     /// A scratch failure never blocks the transition — playScratch() just
     /// returns false and the visuals keep rolling.
-    func intermission(forward: Bool, then action: @escaping () async -> Void) async {
+    func intermission(forward: Bool, incoming: Track? = nil,
+                      then action: @escaping () async -> Void) async {
         guard SettingsStore.shared.scratchEnabled,
               UIApplication.shared.applicationState == .active   // main actor: safe here
         else { await action(); return }
@@ -582,7 +583,11 @@ final class PlayerViewModel: ObservableObject {
         // skip round-trip + poll, which lands after the roll is over. Same
         // sources skip() consumes: Up Next successor (forward), play history
         // (backward, history-first). Nil prediction = fall back to live art.
-        if forward {
+        // v0.6.11.2-diag: queue taps pass the tapped track EXPLICITLY — no
+        // guesswork needed, the target is known.
+        if let incoming {
+            swapIncoming = incoming
+        } else if forward {
             let list = upNextItems
             if let idx = list.firstIndex(where: { $0.id == track?.id }),
                idx + 1 < list.count {
@@ -679,13 +684,38 @@ final class PlayerViewModel: ObservableObject {
     /// an in-context track as context+offset keeps skip/rewind alive; a
     /// leftover queue copy replaying later is the lesser evil.
     func playFromQueue(uri: String) {
+        Task { await playFromQueueInner(uri: uri) }
+    }
+
+    /// v0.6.11.2-diag (owner request): queue taps get the SAME needle-scratch
+    /// intermission as skip/previous — the tapped track is passed as the
+    /// explicit incoming prediction, so the new record carries its real
+    /// cover from the first visible frame. Direction is visual only:
+    /// forward when the tapped row sits below the current track in Up Next,
+    /// backward when above (defaults forward when either is off-list).
+    /// Tapping the CURRENT row restarts it silently (no scratch) — same as
+    /// tapping the playing song in Spotify.
+    func playFromQueueAnimated(_ target: Track) {
+        guard target.id != track?.id else { playFromQueue(uri: target.uri); return }
+        let list = upNextItems
+        let curIdx = list.firstIndex { $0.id == track?.id } ?? -1
+        let tgtIdx = list.firstIndex { $0.id == target.id } ?? curIdx + 1
+        let forward = tgtIdx > curIdx
+        Task { await intermission(forward: forward, incoming: target) {
+            await self.playFromQueueInner(uri: target.uri)
+        } }
+    }
+
+    /// Awaitable core of playFromQueue — the intermission's `action` needs
+    /// to await the command so the resume can't race a slow context play.
+    private func playFromQueueInner(uri: String) async {
         if let ctx = context?.uri,
            contextItemsURI == ctx,
            contextItems.contains(where: { $0.uri == uri }) {
-            Task { await run { try await self.contextPlay($0, contextURI: ctx,
-                                                         offsetTrackURI: uri) } }
+            await run { try await self.contextPlay($0, contextURI: ctx,
+                                                   offsetTrackURI: uri) }
         } else {
-            play(uri: uri)
+            await run { try await $0.play(uri: uri) }
         }
     }
 

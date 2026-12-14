@@ -950,3 +950,32 @@ target stays — the iOS 27 bump was explicitly held).
    restart.
 
 About ▸ 0.6.11.
+
+## 2026-12-13 — v0.6.11.1-diag / v0.6.11.2-diag: search-crash hunt + queue-tap choreography
+
+SEARCH CRASH (owner): search crashed instantly when results should
+appear. Worked v0.6.9, broken v0.6.10+v0.6.11. Full static audit of the
+v0.6.10 diff found no trap; no .ips obtainable from device. DIAGNOSTIC
+BUILD v0.6.11.1-diag: (1) reverted ArtworkView / LossyDecoding /
+SpotifyService to exact v0.6.9 (the results-appear path); (2) added
+CrashReporter (NSSetUncaughtExceptionHandler + signal handlers +
+stderr->crash.txt, next-launch alert). OWNER CONFIRMED: search works on
+the diag build => the crash lives in ONE of those three files (v0.6.10
+versions). Culprit not yet isolated; efficiency changes stay reverted
+until it is found. CrashReporter is TEMPORARY — remove after diagnosis.
+CI note: NSSetUncaughtExceptionHandler imports as a C function pointer —
+the handler must be a top-level non-capturing func (a407c3c).
+
+QUEUE-TAP CHOREOGRAPHY (v0.6.11.2-diag, owner request): tapping a song
+in any Up Next / queue panel now plays the same needle-scratch
+intermission as skip/previous. intermission() gained an explicit
+`incoming: Track? = nil` (queue taps know the exact target — no
+prediction needed); playFromQueue split into an awaitable inner so the
+intermission action gates the resume; new playFromQueueAnimated(_:)
+computes visual direction from Up Next list position and routes all
+four QueueView tap sites through it. Tapping the CURRENT row restarts
+silently (no scratch). scratchEnabled off / backgrounded still skip
+straight to the command, and intermissionInFlight still drops taps
+arriving mid-scratch.
+
+About ▸ 0.6.11.2-diag.
