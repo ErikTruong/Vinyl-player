@@ -9,6 +9,9 @@ struct RootView: View {
     // the same single instance VinylPlayerApp injects into the environment.
     private var vm: PlayerViewModel { PlayerViewModel.shared }
     @Environment(\.scenePhase) private var scenePhase
+    // v0.6.11.1-diag: TEMPORARY — surfaces the previous run's crash reason
+    // captured by CrashReporter. Remove after the search-crash diagnosis.
+    @State private var diagCrash: String?
 
     var body: some View {
         Group {
@@ -17,6 +20,18 @@ struct RootView: View {
             } else {
                 LoginView()
             }
+        }
+        .onAppear {
+            if let c = CrashReporter.pending, !c.isEmpty {
+                CrashReporter.pending = nil
+                diagCrash = c
+            }
+        }
+        .alert("Last run crashed", isPresented: Binding(
+            get: { diagCrash != nil }, set: { if !$0 { diagCrash = nil } })) {
+            Button("OK") { diagCrash = nil }
+        } message: {
+            Text(String((diagCrash ?? "").prefix(2000)))
         }
         .onChange(of: scenePhase) { phase in
             switch phase {
@@ -250,7 +265,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.11")
+                    LabeledContent("App", value: "Vinyl Player 0.6.11.1-diag")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

@@ -7,12 +7,6 @@ final class ImageLoader: ObservableObject {
     private var cache = NSCache<NSString, UIImage>()
     private var inFlight = Set<String>()
 
-    // v0.6.10: bound the cache (~64 MB ≈ 40 decoded 640px covers). Spotify
-    // art is 640×640 ≈ 1.6 MB decoded; unbounded NSCache grew forever in
-    // long sessions. Evicted URLs re-download cheaply (placeholder + retry
-    // path already handles it).
-    init() { cache.totalCostLimit = 64 * 1024 * 1024 }
-
     func image(for url: String) -> UIImage? {
         cache.object(forKey: url as NSString)
     }
@@ -27,14 +21,7 @@ final class ImageLoader: ObservableObject {
             }
             await MainActor.run {
                 guard let self else { return }
-                if let img {
-                    // Cost in decoded bytes: UIImage.size is POINTS — multiply
-                    // by scale² so pixel-bitmaps are counted exactly (all
-                    // inserts today are UIImage(data:) at scale 1, but this
-                    // stays honest if a named/@Nx image ever enters).
-                    self.cache.setObject(img, forKey: url as NSString,
-                                         cost: Int(img.size.width * img.size.height * 4 * img.scale * img.scale))
-                }
+                if let img { self.cache.setObject(img, forKey: url as NSString) }
                 self.inFlight.remove(url)   // always clear so failures can retry
                 if img != nil { self.objectWillChange.send() }
             }
