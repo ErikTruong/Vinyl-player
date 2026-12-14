@@ -45,8 +45,15 @@ final class PlayerViewModel: ObservableObject {
     @Published var swapForward = true
     /// Snapshot of the OUTGOING track taken when the swap starts, so the
     /// rolling-off record keeps the OLD artwork even after the poller
-    /// advances `track` mid-roll. The incoming record binds to live `track`.
+    /// advances `track` mid-roll.
     @Published var swapOutgoing: Track?
+    /// v0.6.7: PREDICTED incoming track, snapshotted with swapOutgoing. The
+    /// poller only notices the skip after the roll ends, so binding the
+    /// incoming record to live `track` showed the OLD cover (owner report).
+    /// Same sources skip() consumes: Up Next successor (forward), play
+    /// history (backward). VinylStage prefers the live track once the
+    /// poller has actually advanced past swapOutgoing.
+    @Published var swapIncoming: Track?
 
     /// Tracks of the playing context, fetched as the Up Next fallback when the
     /// queue endpoint comes back empty (free accounts).
@@ -470,6 +477,7 @@ final class PlayerViewModel: ObservableObject {
             intermissionInFlight = false
             swapPhase = .idle          // belt-and-braces: never strand the stage mid-swap
             swapOutgoing = nil
+            swapIncoming = nil
         }
         // Freeze the spin NOW (before the pause API round-trip): same
         // optimistic capture togglePlay uses. spinAngle() is constant while
@@ -479,6 +487,22 @@ final class PlayerViewModel: ObservableObject {
         await run { try await $0.pause() }
         swapForward = forward
         swapOutgoing = track           // outgoing record keeps the OLD art
+        // v0.6.7: predict the INCOMING track so the new record rolls in with
+        // the NEW cover from the start — live `track` only advances after the
+        // skip round-trip + poll, which lands after the roll is over. Same
+        // sources skip() consumes: Up Next successor (forward), play history
+        // (backward, history-first). Nil prediction = fall back to live art.
+        if forward {
+            let list = upNextItems
+            if let idx = list.firstIndex(where: { $0.id == track?.id }),
+               idx + 1 < list.count {
+                swapIncoming = list[idx + 1]
+            }
+        } else if let prev = playHistory.last, prev.id != track?.id {
+            swapIncoming = prev
+        }
+        // Warm the artwork cache NOW so the cover is ready when it lands.
+        if let art = swapIncoming?.artworkURL { ImageLoader.shared.load(art) }
         swapPhase = .armLift
         let sound = ScratchSounds.lookup(SettingsStore.shared.scratchSound)
         Task { _ = await self.scratch.playScratch(resource: sound.file, volume: sound.volume) }
@@ -490,6 +514,7 @@ final class PlayerViewModel: ObservableObject {
         try? await Task.sleep(nanoseconds: 400_000_000)   // arm drop
         swapPhase = .idle
         swapOutgoing = nil
+        swapIncoming = nil
         await actionTask.value         // never resume before the advance landed
         await run { try await $0.play(uri: nil) }
     }

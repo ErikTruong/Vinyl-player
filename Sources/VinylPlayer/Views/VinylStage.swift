@@ -418,6 +418,17 @@ struct VinylStage: View {
             // records stay visible during the crossover.
             let W = R * 2 + 40
             let dir: CGFloat = vm.swapForward ? 1 : -1
+            // v0.6.7: incoming record's cover. The poller's truth wins once
+            // `track` has advanced past the snapshot; until then show the
+            // predicted successor (its art was prefetched at swap start);
+            // with no prediction, fall back to live art (pre-v0.6.7 behavior).
+            let incomingArtwork: String? = {
+                if let live = vm.track, live.id != vm.swapOutgoing?.id {
+                    return live.artworkURL
+                }
+                if let pred = vm.swapIncoming { return pred.artworkURL }
+                return vm.track?.artworkURL
+            }()
 
             ZStack {
                 // v0.5.6: cover-tinted underglow — a static soft halo plus a
@@ -431,11 +442,7 @@ struct VinylStage: View {
                     // v0.6.5 (mockup v23): TWO records roll simultaneously.
                     // Spin is frozen for both (intermission set isPlaying
                     // false, so spinAngle() is constant) — the roll rotation
-                    // from RecordRoll is the only motion. The incoming
-                    // record binds to the LIVE track: when the poller notices
-                    // the skip mid-roll its artwork updates in place (the
-                    // existing ArtworkView placeholder covers a not-yet-
-                    // cached cover — the animation never waits on artwork).
+                    // from RecordRoll is the only motion.
                     // v0.6.5 review F2: NO fallback to the live track's art —
                     // an outgoing track without artwork shows the placeholder,
                     // never the incoming song's cover.
@@ -446,9 +453,17 @@ struct VinylStage: View {
                         .modifier(RecordRoll(progress: rollProgress,
                                              start: 0, end: -dir * W, radius: R))
                         .position(center)
+                    // v0.6.7: the incoming record shows the PREDICTED next
+                    // track's cover (swapIncoming) — live `track` only
+                    // advances after the skip round-trip + poll, which lands
+                    // after the roll ends, so binding to it showed the OLD
+                    // art. Once the poller HAS advanced past the outgoing
+                    // track, the live truth wins (covers a wrong prediction,
+                    // e.g. shuffle picking a different successor). No
+                    // prediction at all → live art (old behavior).
                     VinylRecord(diameter: R * 2,
                                 angle: vm.spinAngle(at: now),
-                                artworkURL: vm.track?.artworkURL,
+                                artworkURL: incomingArtwork,
                                 recordStyle: settings.recordStyle)
                         .modifier(RecordRoll(progress: rollProgress,
                                              start: dir * W, end: 0, radius: R))

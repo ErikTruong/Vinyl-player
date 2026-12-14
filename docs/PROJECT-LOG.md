@@ -790,3 +790,31 @@ throughout; Tonearm gains a sweepDuration parameter (0.4 s for the
 arm drop, default 0.35 s); spin is frozen for both swapping records
 (isPlaying false ⇒ spinAngle constant) and resumes when .idle + play.
 About ▸ 0.6.5.
+
+## 2026-12-13 — v0.6.7: incoming record rolls in with the NEXT song's cover
+
+Owner on device (v0.6.6): "The coverart is the same cover art when it
+should be the new cover art of the next song." Root cause: the incoming
+record bound to the LIVE vm.track — but the skip API + 1 s poller
+round-trip lands AFTER the 0.7 s roll ends, so the new record rolled in
+wearing the old song's cover.
+
+Fix: predict the incoming track at swap start. New @Published
+swapIncoming: Track? snapshotted alongside swapOutgoing, using exactly
+the sources skip() consumes: forward → the successor of the current
+track in upNextItems (the same Up Next list the skip fallback plays, so
+prediction and reality agree); backward → playHistory.last (history-
+first, matching v0.5.7 previous semantics). Its artworkURL is
+prefetched through ImageLoader at swap start so the cover is cached
+when the record lands.
+
+VinylStage incoming-record art precedence (incomingArtwork): once the
+poller has advanced the live track past the swapOutgoing snapshot, the
+live truth WINS (covers a wrong prediction — e.g. shuffle picking a
+different successor than our seeded guess — updating mid-roll); until
+then the prediction's art shows; with no prediction at all (empty queue
+context, previous with empty history) it falls back to live art (the
+pre-v0.6.7 behavior). swapIncoming clears with swapOutgoing at .idle
+and in the intermission defer.
+
+About ▸ 0.6.7.
