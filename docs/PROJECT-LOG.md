@@ -1013,3 +1013,12 @@ data(withJSONObject:) sites (AuthManager blob, request bodies)
 serialize Swift-built dictionaries — top-level dict, safe.
 Catcher stays armed one more release; removal = next build.
 About ▸ 0.6.13-diag.
+
+## 2026-12-13 — v0.6.13: CLEAN SHIP — catcher removed, search crash closed
+
+Owner confirmed 0.6.13-diag: search works, no crash — the
+.fragmentsAllowed root-cause fix is verified on device. Temporary
+CrashReporter removed (file deleted; App init call and RootView alert
+stripped — surgical, nothing else touched). Version string drops the
+-diag suffix: About ▸ 0.6.13. The diag series (0.6.11.1 → 0.6.13-diag)
+is closed; main is production again.
