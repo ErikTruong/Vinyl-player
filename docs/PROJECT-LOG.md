@@ -992,3 +992,24 @@ state (efficiency work back in) while CrashReporter stays installed:
   (NSException name/reason + symbols, or Swift fatal-error text via
   the stderr redirect) => fix the culprit properly next build.
 No other code changes. About ▸ 0.6.12-diag.
+
+## 2026-12-13 — v0.6.13-diag: SEARCH CRASH ROOT CAUSE FOUND AND FIXED
+
+The CrashReporter caught it red-handed (owner alert): 
+NSInvalidArgumentException — "*** +[NSJSONSerialization
+dataWithJSONObject:options:error:]: Invalid top-level type in JSON
+write", stack inside SpotifyService.search. ROOT CAUSE: v0.6.10
+removed the isValidJSONObject pre-check claiming data(withJSONObject:)
+"throws anyway" — WRONG for bare top-level fragments (null/string
+entries Spotify emits in items arrays for unavailable content): those
+RAISE an ObjC exception, which try? cannot catch. My static audit
+repeatedly "proved" the decode path safe on the same wrong premise —
+the payload quirk (fragment in items[]) was the unknown. FIX: both
+element-serialization sites (LossyDecoding.lossyArray(fromArray:),
+SpotifyService.playerQueue) now pass .fragmentsAllowed — fragments
+encode, fail the model decode, and are skipped like any lossy element,
+keeping the v0.6.10 no-double-walk efficiency. The other two
+data(withJSONObject:) sites (AuthManager blob, request bodies)
+serialize Swift-built dictionaries — top-level dict, safe.
+Catcher stays armed one more release; removal = next build.
+About ▸ 0.6.13-diag.

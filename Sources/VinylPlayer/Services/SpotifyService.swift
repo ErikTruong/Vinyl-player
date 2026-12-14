@@ -66,9 +66,13 @@ struct SpotifyService {
         guard let array = (obj["queue"] ?? obj["items"]) as? [Any] else { return [] }
         var out: [Track] = []
         for element in array {
-            // v0.6.10: dropped the isValidJSONObject pre-check (data(...)
-            // throws on invalid objects anyway — same skip semantics).
-            guard let d = try? JSONSerialization.data(withJSONObject: element)
+            // v0.6.10: dropped the isValidJSONObject pre-check — but see
+            // LossyDecoding.lossyArray(fromArray:) v0.6.13-diag note:
+            // .fragmentsAllowed is REQUIRED so queue entries that are bare
+            // fragments (null/string) encode + fail decode + get skipped,
+            // instead of raising an uncatchable NSInvalidArgumentException.
+            guard let d = try? JSONSerialization.data(withJSONObject: element,
+                                                      options: .fragmentsAllowed)
             else { continue }
             if let t = try? Self.decoder.decode(Track.self, from: d) {
                 out.append(t)

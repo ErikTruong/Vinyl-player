@@ -18,14 +18,23 @@ extension JSONDecoder {
 
     /// v0.6.10: same, from an ALREADY-parsed array — callers that already
     /// hold the [Any] (envelope dictionaries) no longer re-serialize the
-    /// whole array back to Data just to re-parse it. Also drops the
-    /// isValidJSONObject pre-check: data(withJSONObject:) throws on invalid
-    /// objects anyway, so the skip-on-failure semantics are identical.
+    /// whole array back to Data just to re-parse it.
+    /// v0.6.13-diag CRASH FIX: .fragmentsAllowed is REQUIRED, not an
+    /// optimization. Spotify emits bare fragments (null / string) inside
+    /// items arrays for unavailable content; data(withJSONObject:) on a
+    /// top-level fragment RAISES NSInvalidArgumentException ("Invalid
+    /// top-level type in JSON write") — an ObjC exception, which try?
+    /// CANNOT catch (owner crash report: search died here, caught red-
+    /// handed by CrashReporter). With .fragmentsAllowed the fragment
+    /// encodes fine, fails the model decode, and is skipped like any
+    /// other lossy element. Do NOT "simplify" this back to a bare call
+    /// or rely on isValidJSONObject being gone.
     func lossyArray<T: Decodable>(_ type: T.Type, fromArray array: [Any]) -> [T] {
         var result: [T] = []
         result.reserveCapacity(array.count)
         for element in array {
-            guard let elementData = try? JSONSerialization.data(withJSONObject: element),
+            guard let elementData = try? JSONSerialization.data(withJSONObject: element,
+                                                                options: .fragmentsAllowed),
                   let value = try? decode(type, from: elementData)
             else { continue }
             result.append(value)
