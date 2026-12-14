@@ -762,7 +762,12 @@ Animatable ViewModifier (RecordRoll: animatableData = progress) that
 derives BOTH offset(x) and rotationEffect(deg = x/R·180/π) from the
 same interpolated value inside body — the wheel physics can never
 desync from the translation (same class of bug as the v0.5.6 arm/
-headshell desync). Travel W = diameter + 40 (mockup): outgoing rolls
+headshell desync). ORDER MATTERS: rotationEffect is applied BEFORE
+offset — rotationEffect pivots on the layout-frame center and offset
+does not move the frame, so offset-first made the displaced record
+orbit the stage center on an arc (owner: "curving in from the bottom
+left"); rotate-then-translate spins in place and slides straight.
+Travel W = diameter + 40 (mockup): outgoing rolls
 0 → ∓W (next = left, previous = right, swapForward), incoming rolls
 ±W → 0.
 

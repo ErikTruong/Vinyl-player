@@ -371,9 +371,17 @@ struct RecordRoll: ViewModifier, Animatable {
         // v0.6.5 review F1: sign matches mockup v23 (rot = +x/r) — a wheel
         // rolling LEFT (x<0) must turn counter-clockwise (negative degrees).
         let deg = Double(x / radius) * (180.0 / Double.pi)
+        // v0.6.5 device fix: rotationEffect FIRST, offset SECOND. SwiftUI's
+        // rotationEffect pivots on the view's LAYOUT frame center, and offset
+        // does not move the frame — with offset first the already-displaced
+        // record orbited the stage center on an arc (the "curving in from the
+        // bottom-left" the owner saw). Rotating the un-offset record spins it
+        // about its own center, then offset translates it straight along the
+        // roll line — the CSS transform: translate() rotate() behavior the
+        // mockup had.
         return content
-            .offset(x: x, y: 0)
             .rotationEffect(.degrees(deg))
+            .offset(x: x, y: 0)
     }
 }
 
