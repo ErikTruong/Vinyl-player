@@ -30,10 +30,7 @@ enum CrashReporter {
             // point stderr at the crash file so traps leave a written reason.
             _ = dup2(logFD, 2)
         }
-        NSSetUncaughtExceptionHandler { exc in
-            writeRaw("NSException \(exc.name.rawValue): \(exc.reason ?? "?")\n"
-                     + exc.callStackSymbols.joined(separator: "\n") + "\n")
-        }
+        NSSetUncaughtExceptionHandler(diagExceptionHandler)
         for sig in [SIGTRAP, SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE] {
             signal(sig, diagSignalHandler)
         }
@@ -44,6 +41,13 @@ enum CrashReporter {
         s.withCString { _ = write(logFD, $0, strlen($0)) }
         _ = fsync(logFD)
     }
+}
+
+/// NSException handler: must be a top-level function — the API imports as a
+/// C function pointer, which a context-capturing closure cannot form (CI).
+private func diagExceptionHandler(_ exc: NSException) {
+    CrashReporter.writeRaw("NSException \(exc.name.rawValue): \(exc.reason ?? "?")\n"
+                           + exc.callStackSymbols.joined(separator: "\n") + "\n")
 }
 
 /// Signal handler: record the signal, then re-raise with the default handler
