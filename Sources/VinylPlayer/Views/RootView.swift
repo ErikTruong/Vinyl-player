@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var auth: AuthManager
@@ -18,7 +19,17 @@ struct RootView: View {
                 LoginView()
             }
         }
+        .onAppear {
+            // v0.6.15 (owner request): keep the screen awake while the app
+            // is foregrounded — the turntable shouldn't black out mid-set.
+            // onAppear covers the launch phase (onChange only fires on
+            // CHANGES and the initial phase is already .active).
+            UIApplication.shared.isIdleTimerDisabled = (scenePhase == .active)
+        }
         .onChange(of: scenePhase) { phase in
+            // v0.6.15: idle timer follows foreground state — released the
+            // moment we background so normal sleep rules resume.
+            UIApplication.shared.isIdleTimerDisabled = (phase == .active)
             switch phase {
             case .active: if auth.isSignedIn { vm.startPolling() }
             default: vm.stopPolling()
@@ -250,7 +261,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.14")
+                    LabeledContent("App", value: "Vinyl Player 0.6.15")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

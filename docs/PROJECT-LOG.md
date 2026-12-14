@@ -1037,3 +1037,14 @@ is the feedback). The Open Spotify button is gone with them
 (unused UIKit import dropped). Kept: session-expired, premium,
 rate-limit, "Waking Spotify…", and generic error messages — those
 are actionable. About ▸ 0.6.14.
+
+## 2026-12-14 — v0.6.15: screen stays awake while foregrounded
+
+Owner: phone screen slept mid-playback. RootView now drives
+UIApplication.isIdleTimerDisabled off scenePhase: ON at .active
+(onAppear covers launch — onChange only fires on CHANGES), OFF the
+moment we background so normal sleep rules resume everywhere else.
+Standard Apple-sanctioned API (iOS 2+), no background modes needed —
+playback runs in Spotify's own app/device (its background audio keeps
+it alive when the screen sleeps); this only stops the screen dimming
+while you watch the turntable. About ▸ 0.6.15.
