@@ -3,7 +3,10 @@ import SwiftUI
 @main
 struct VinylPlayerApp: App {
     @StateObject private var auth = AuthManager.shared
-    @StateObject private var vm = PlayerViewModel()
+    // v0.6.11: single shared instance — action-only views (Search, Playlists,
+    // TrackActionsMenu, RootView) reference PlayerViewModel.shared WITHOUT
+    // subscribing, so per-second playback publishes no longer re-render them.
+    @StateObject private var vm = PlayerViewModel.shared
     @StateObject private var settings = SettingsStore.shared
 
     var body: some Scene {

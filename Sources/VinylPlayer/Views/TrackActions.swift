@@ -9,7 +9,10 @@ import SwiftUI
 /// tracks on mobile) — the VM surfaces a friendly statusMessage in that case;
 /// "Add to Queue" is the free-account path that always works.
 struct TrackActionsMenu: ViewModifier {
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.11: vm used only in the three context-menu buttons. This modifier
+    // is applied PER ROW — as an @EnvironmentObject every row's modifier
+    // invalidated on every playback publish. Shared reference instead.
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
     let track: Track
     var onAddToPlaylist: (Track) -> Void
 

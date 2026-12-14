@@ -15,6 +15,10 @@ enum SwapPhase: Equatable {
 
 @MainActor
 final class PlayerViewModel: ObservableObject {
+    /// v0.6.11: single app-wide instance (VinylPlayerApp injects THIS into
+    /// the environment). Action-only views reference it directly without
+    /// @EnvironmentObject so playback publishes don't re-render them.
+    static let shared = PlayerViewModel()
     // Published playback state
     @Published var track: Track?
     @Published var isPlaying = false
@@ -245,10 +249,13 @@ final class PlayerViewModel: ObservableObject {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                // v0.6.10: exit cleanly if the VM ever goes away (was:
-                // `await self?.sample()` no-op'd forever at 1 Hz).
-                guard let self else { break }
-                await self.sample()
+                // v0.6.11 (#68 F1): check WITHOUT binding — `guard let self`
+                // would hold a STRONG reference for the whole body incl.
+                // the 1 s sleep, pinning the VM and making the exit path
+                // unreachable. A bare weak check keeps "exit when the VM is
+                // gone" real.
+                guard self != nil else { break }
+                await self?.sample()
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
@@ -309,10 +316,15 @@ final class PlayerViewModel: ObservableObject {
                 if isPlaying { isPlaying = false }
             } else if hasSession || isPlaying || track != nil || context != nil
                         || !queueItems.isEmpty || !contextItems.isEmpty
-                        || !locallyQueued.isEmpty || !pendingQueueAdds.isEmpty {
+                        || !locallyQueued.isEmpty || !pendingQueueAdds.isEmpty
+                        || contextItemsURI != nil || lastContextFetch != nil {
                 // v0.6.10: only run the reset when something is still set —
                 // re-assigning nil/[] every second while idle published
-                // ~6 changes per tick for zero state change.
+                // ~6 changes per tick for zero state change. v0.6.11 (#68
+                // F2): contextItemsURI/lastContextFetch added — a FAILED
+                // context fetch leaves them set with everything else clear,
+                // and the 30 s retry gate would then starve Up Next after
+                // the session died and the same playlist restarted.
                 hasSession = false
                 isPlaying = false
                 track = nil
@@ -432,6 +444,10 @@ final class PlayerViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             contextItems = items
             contextItemsURI = ctx.uri
+        } catch SpotifyError.rateLimited(let retry) {
+            // v0.6.11: same policy as refreshQueue/sample/run — honor
+            // Retry-After instead of retrying into a 429.
+            pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
             // transient — the 30 s gate above allows a retry later
         }
@@ -794,6 +810,11 @@ final class PlayerViewModel: ObservableObject {
                 }
             }
             queueItems = items
+        } catch SpotifyError.rateLimited(let retry) {
+            // v0.6.11: a 429 here must pause polling too — the old swallow-
+            // everything catch let the poller keep hammering the queue
+            // endpoint every tick while rate-limited (digging the hole).
+            pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
             // transient — keep last known queue
         }

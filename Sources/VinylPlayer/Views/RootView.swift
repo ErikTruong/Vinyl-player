@@ -2,7 +2,12 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var auth: AuthManager
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.11: RootView's body reads NO vm state (vm is used only inside the
+    // onChange handlers below), so it must not SUBSCRIBE — an
+    // @EnvironmentObject here re-rendered MainTabs (and the selected tab's
+    // whole subtree) on every playback publish. Plain shared reference to
+    // the same single instance VinylPlayerApp injects into the environment.
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -245,7 +250,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.10")
+                    LabeledContent("App", value: "Vinyl Player 0.6.11")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }

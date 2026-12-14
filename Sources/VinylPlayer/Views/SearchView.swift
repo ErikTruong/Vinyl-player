@@ -7,7 +7,11 @@ extension AuthManager {
 }
 
 struct SearchView: View {
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.11: vm used ONLY in button actions + sheet environmentObject
+    // injection — never read in body — so reference the shared instance
+    // without subscribing (per-second publishes used to re-render the whole
+    // results List for nothing).
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
     @EnvironmentObject var auth: AuthManager
 
     @State private var query = ""
@@ -142,7 +146,9 @@ struct PlaylistRow: View {
 }
 
 struct PlaylistDetailView: View {
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.11: action-only vm use (Play buttons + sheet injection) — see
+    // SearchView note; no subscription, no per-tick re-render of 100+ rows.
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
     @EnvironmentObject var auth: AuthManager
     let playlist: Playlist
     @State private var tracks: [Track] = []

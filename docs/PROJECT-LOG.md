@@ -917,3 +917,36 @@ artwork downsampling (Spotify caps at 640px; cache bound captures the
 memory win).
 
 About ▸ 0.6.10.
+
+## 2026-12-13 — v0.6.11: subscription scoping + rate-limit backoff + review nits
+
+Owner approved the three deferred v0.6.11 items (iOS 16 deployment
+target stays — the iOS 27 bump was explicitly held).
+
+1. SUBSCRIPTION SCOPING. On iOS 16 an @EnvironmentObject/@ObservedObject
+   view re-renders on EVERY objectWillChange regardless of what its body
+   reads. While playing, progressMs changes every second — so the Search
+   results List, the 50-sleeve shelf, the playlist detail rows, every
+   per-row context-menu modifier, and RootView's whole tab subtree all
+   re-rendered 1/s for state they never display. PlayerViewModel is now a
+   single shared instance (VinylPlayerApp injects .shared); the five
+   action-only views (RootView, SearchView, PlaylistDetailView,
+   PlaylistsView, TrackActionsMenu) reference PlayerViewModel.shared
+   through a plain computed property — same object, no subscription.
+   Views that DISPLAY live state (VinylScreen, ControlsView, QueueView,
+   UpNextPanel, SettingsView picture preview) keep their subscriptions.
+2. 429 BACKOFF. refreshQueue() and refreshContextTracksIfNeeded()
+   swallowed rateLimited errors, so a 429 from those endpoints left the
+   poller hammering them on its normal cadence. Both now set
+   pollPauseUntil from Retry-After, matching the existing sample()/run()
+   policy. Only changes behavior while already rate-limited.
+3. #68 NITS. (a) Poller loop: `guard let self else break` bound self
+   STRONG for the whole body incl. the 1 s sleep, pinning the VM and
+   making the exit path unreachable — now a bare `guard self != nil`
+   check with `await self?.sample()`. (b) Dead-session reset guard now
+   also checks contextItemsURI/lastContextFetch — a FAILED context fetch
+   left them set with everything else clear, and the 30 s retry gate
+   could starve Up Next for up to 30 s after session death + same-context
+   restart.
+
+About ▸ 0.6.11.

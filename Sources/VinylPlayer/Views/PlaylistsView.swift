@@ -13,7 +13,10 @@ import SwiftUI
 /// via the long-press menu ("Open Track List").
 struct PlaylistsView: View {
     @EnvironmentObject var auth: AuthManager
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.11: vm used only in the sleeves' onPlayNow/onPlay closures —
+    // shared reference, no subscription (the 50-sleeve shelf no longer
+    // re-evaluates on every playback publish).
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
     @Environment(\.horizontalSizeClass) private var hSize
 
     @State private var playlists: [Playlist] = []
