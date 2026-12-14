@@ -13,11 +13,19 @@ extension JSONDecoder {
         guard let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else {
             return []
         }
+        return lossyArray(type, fromArray: array)
+    }
+
+    /// v0.6.10: same, from an ALREADY-parsed array — callers that already
+    /// hold the [Any] (envelope dictionaries) no longer re-serialize the
+    /// whole array back to Data just to re-parse it. Also drops the
+    /// isValidJSONObject pre-check: data(withJSONObject:) throws on invalid
+    /// objects anyway, so the skip-on-failure semantics are identical.
+    func lossyArray<T: Decodable>(_ type: T.Type, fromArray array: [Any]) -> [T] {
         var result: [T] = []
         result.reserveCapacity(array.count)
         for element in array {
-            guard JSONSerialization.isValidJSONObject(element),
-                  let elementData = try? JSONSerialization.data(withJSONObject: element),
+            guard let elementData = try? JSONSerialization.data(withJSONObject: element),
                   let value = try? decode(type, from: elementData)
             else { continue }
             result.append(value)
@@ -35,10 +43,8 @@ enum SpotifyJSON {
 
     /// Same, when the envelope is already a parsed dictionary.
     static func items<T: Decodable>(_ type: T.Type, in object: [String: Any]) -> [T] {
-        guard let array = object["items"] as? [Any],
-              let data = try? JSONSerialization.data(withJSONObject: array)
-        else { return [] }
-        return JSONDecoder().lossyArray(type, from: data)
+        guard let array = object["items"] as? [Any] else { return [] }
+        return JSONDecoder().lossyArray(type, fromArray: array)
     }
 
     static func object(from data: Data) -> [String: Any] {

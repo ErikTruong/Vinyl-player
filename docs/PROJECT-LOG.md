@@ -979,3 +979,16 @@ straight to the command, and intermissionInFlight still drops taps
 arriving mid-scratch.
 
 About ▸ 0.6.11.2-diag.
+
+## 2026-12-13 — v0.6.12-diag: efficiency trio RESTORED over the live catcher
+
+Queue-tap choreography confirmed working on device (owner). Search crash
+still un-isolated (one of ArtworkView / LossyDecoding / SpotifyService,
+v0.6.10 versions). This build restores all three to their exact v0.6.10
+state (efficiency work back in) while CrashReporter stays installed:
+- search WORKS  => crash was flaky/data-dependent or already fixed;
+  keep the catcher one more release, then remove it.
+- search CRASHES => the next-launch alert names the exact reason
+  (NSException name/reason + symbols, or Swift fatal-error text via
+  the stderr redirect) => fix the culprit properly next build.
+No other code changes. About ▸ 0.6.12-diag.

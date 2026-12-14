@@ -8,11 +8,15 @@ import Foundation
 struct SpotifyService {
     let token: String
 
+    /// v0.6.10: one shared JSONDecoder — instances are stateless once
+    /// configured (these are unconfigured) and these decode sites run 1/s+.
+    private static let decoder = JSONDecoder()
+
     // MARK: - Player
 
     func playerState() async throws -> PlayerState? {
         guard let data = try await requestData(.GET, "/me/player") else { return nil }
-        return try JSONDecoder().decode(PlayerState.self, from: data)
+        return try Self.decoder.decode(PlayerState.self, from: data)
     }
 
     func play(uri: String? = nil) async throws {
@@ -62,12 +66,13 @@ struct SpotifyService {
         guard let array = (obj["queue"] ?? obj["items"]) as? [Any] else { return [] }
         var out: [Track] = []
         for element in array {
-            guard JSONSerialization.isValidJSONObject(element),
-                  let d = try? JSONSerialization.data(withJSONObject: element)
+            // v0.6.10: dropped the isValidJSONObject pre-check (data(...)
+            // throws on invalid objects anyway — same skip semantics).
+            guard let d = try? JSONSerialization.data(withJSONObject: element)
             else { continue }
-            if let t = try? JSONDecoder().decode(Track.self, from: d) {
+            if let t = try? Self.decoder.decode(Track.self, from: d) {
                 out.append(t)
-            } else if let w = try? JSONDecoder().decode(PlaylistItem.self, from: d),
+            } else if let w = try? Self.decoder.decode(PlaylistItem.self, from: d),
                       let t = w.track {
                 out.append(t)
             }
