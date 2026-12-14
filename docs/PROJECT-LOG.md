@@ -818,3 +818,26 @@ pre-v0.6.7 behavior). swapIncoming clears with swapOutgoing at .idle
 and in the intermission defer.
 
 About ▸ 0.6.7.
+
+## 2026-12-13 — v0.6.8: the roll waits for the TRUTH before it starts
+
+Owner on device (v0.6.7): the incoming record now shows a DIFFERENT
+cover, but not the one that actually plays — the correct art only
+appears once the song starts. The Up Next prediction is a guess: under
+shuffle Spotify decides the successor at next() time, and the 1 s
+poller usually lands the real track only AFTER the 0.7 s roll ends.
+
+Fix: the roll no longer starts on a fixed timer. Timeline now:
+arm lift (0.35 s) → skip fires → TRUTH-WAIT: sample() polled every
+150 ms (cap 1.2 s) until the player reports a different track → swapIncoming
+= the REAL track (truth beats guess) + its art prefetched → roll (0.7 s)
+→ arm drop (0.4 s) → play. The incoming record therefore carries the
+actual next song's cover from its first visible frame. On timeout
+(stubborn skip/fallback still in flight) the v0.6.7 prediction covers
+the visuals exactly as before — the animation never stalls longer than
+1.2 s. Worst-case pause ≈ 2.65 s + latency, a quarter of the ~10 s
+deregister window. Extra sample() calls are the same read-only poll the
+1 s poller does; the intermissionInFlight guard keeps the watchdog quiet
+throughout.
+
+About ▸ 0.6.8.

@@ -455,14 +455,21 @@ final class PlayerViewModel: ObservableObject {
     ///            the record (0.35 s) and the scratch sound starts — the
     ///            scratch is FIRE-AND-FORGET now (bundled files are 0.7/1.2 s,
     ///            they end inside the window; we no longer await them).
-    ///   t=0.35   both records roll simultaneously (0.7 s) AND `action` (the
-    ///            existing skip/advance logic — NOT duplicated here) fires
-    ///            concurrently: Spotify advances while paused.
-    ///   t=1.05   arm drops onto the new record (0.4 s).
-    ///   t=1.45   swap done → resume play (after `action` completes, so play
+    ///   t=0.35   `action` (the existing skip/advance logic — NOT duplicated
+    ///            here) fires: Spotify advances while paused. v0.6.8: the
+    ///            ROLL now WAITS FOR THE TRUTH — sample() is polled every
+    ///            150 ms (cap 1.2 s) until the player reports the new track,
+    ///            so the incoming record always carries the REAL cover from
+    ///            its first visible frame (the Up Next guess can be wrong
+    ///            under shuffle; the 1 s poller used to land the truth only
+    ///            after the roll — owner report). On timeout the v0.6.7
+    ///            prediction still covers the visuals.
+    ///            then: both records roll simultaneously (0.7 s).
+    ///   +0.7     arm drops onto the new record (0.4 s).
+    ///   done     swap done → resume play (after `action` completes, so play
     ///            can never race ahead of a slow skip fallback).
     ///
-    /// Total pause ≈ 1.45 s + API latency — one sixth of the ~10 s
+    /// Total pause ≈ 1.45–2.65 s + API latency — a quarter of the ~10 s
     /// device-deregister window. Skips straight to `action` (instant swap,
     /// no animation) when the setting is off or the app is backgrounded.
     /// A scratch failure never blocks the transition — playScratch() just
@@ -507,8 +514,30 @@ final class PlayerViewModel: ObservableObject {
         let sound = ScratchSounds.lookup(SettingsStore.shared.scratchSound)
         Task { _ = await self.scratch.playScratch(resource: sound.file, volume: sound.volume) }
         try? await Task.sleep(nanoseconds: 350_000_000)   // arm lift
-        swapPhase = .rolling
         let actionTask = Task { await action() }         // skip fires while paused
+        // v0.6.8: wait for the TRUTH before the roll starts. The Up Next
+        // prediction can be wrong (shuffle decides the successor at next()
+        // time), and the 1 s poller usually lands the real track only AFTER
+        // the roll — owner: the incoming record wore the wrong cover until
+        // the song actually started. So: fire the skip, then poll fast
+        // (sample every 150 ms, cap 1.2 s) until the player reports a
+        // different track, and only THEN start the roll — the incoming
+        // record carries the REAL cover from its first visible frame. On
+        // timeout the v0.6.7 prediction still covers the visuals.
+        let outgoingID = swapOutgoing?.id
+        if outgoingID != nil {
+            var truthWaited: UInt64 = 0
+            while track?.id == outgoingID, truthWaited < 1_200_000_000 {
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                truthWaited += 150_000_000
+                await sample()
+            }
+            if let live = track, live.id != outgoingID {
+                swapIncoming = live                       // truth beats guess
+                if let art = live.artworkURL { ImageLoader.shared.load(art) }
+            }
+        }
+        swapPhase = .rolling
         try? await Task.sleep(nanoseconds: 700_000_000)   // both records roll
         swapPhase = .armDrop
         try? await Task.sleep(nanoseconds: 400_000_000)   // arm drop
