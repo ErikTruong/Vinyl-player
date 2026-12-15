@@ -139,6 +139,74 @@ final class PlayerViewModel: ObservableObject {
     /// live sample (v0.3.5).
     private var pendingQueueAdds: [Track] = []
 
+    // MARK: v0.6.16 — app-owned shuffle order (owner: "queue shows 1,2,3 but
+    // plays song N"). Spotify's server-side shuffle order is unknowable via
+    // the API, so a displayed Up Next could never match reality. The APP now
+    // owns the order: a stable per-context shuffle (playOrder) drives the
+    // display AND playback — /next consumes the primed queue head, and the
+    // queue endpoint is kept primed with the next tracks so NATURAL ENDS land
+    // on the displayed successor too (queued items play FIFO before context
+    // continuation; Premium-only endpoint, silently skipped on failure).
+    private var playOrder: [Track] = []
+    private var playOrderBase: String?     // context URI the order was built for
+    private var playOrderKeyFull: String?  // ctx|count — rebuild trigger
+    private var playOrderSalt = ""         // fresh per context → new order per session
+    /// Tracks we POSTed to /me/player/queue that have not played yet (FIFO).
+    private var primedAhead: [Track] = []
+    /// Review #90 nit: two primeQueue calls (track-change sample + shuffle
+    /// toggle success) can interleave at their awaits and both snapshot an
+    /// empty window → same track queued TWICE → plays twice, and there is
+    /// no queue-remove API. Serialize priming.
+    private var primeInFlight = false
+
+    /// Build (or rebuild) the stable shuffle order for the current context.
+    /// Deterministic per (context, salt, count) so the memoized upNextItems
+    /// key (ctxURI + ctxCount) fully covers it.
+    private func ensurePlayOrder() {
+        guard shuffle, let ctx = context?.uri,
+              contextItemsURI == ctx, !contextItems.isEmpty else { return }
+        let key = ctx + "|\(contextItems.count)"
+        if key == playOrderKeyFull { return }
+        if playOrderBase != ctx {
+            playOrderSalt = String(UUID().uuidString.prefix(8))
+            playOrderBase = ctx
+        }
+        var list = contextItems
+        var rng = SeededRNG(seed: ctx + ":" + playOrderSalt)
+        list.shuffle(using: &rng)
+        playOrder = list
+        playOrderKeyFull = key
+    }
+
+    /// Keep exactly 2 playOrder successors queued in Spotify so both skip
+    /// (/next → queue head) and natural end (queue head plays) follow the
+    /// displayed order. Anchor AFTER the last primed track so interleaved
+    /// user adds don't cause double-queues. No queue-remove API exists, so
+    /// the window stays small; failures (asleep/429) retry on next change.
+    private func primeQueue() async {
+        guard shuffle, hasSession, isPlaying, !playOrder.isEmpty,
+              let curID = track?.id, !primeInFlight else { return }
+        primeInFlight = true
+        defer { primeInFlight = false }
+        let anchorID = primedAhead.last?.id ?? curID
+        guard let ai = playOrder.firstIndex(where: { $0.id == anchorID })
+            ?? playOrder.firstIndex(where: { $0.id == curID }) else { return }
+        var pos = ai + 1
+        let queued = Set(queueItems.map(\.id))
+        while primedAhead.count < 2, pos < playOrder.count {
+            let t = playOrder[pos]
+            pos += 1
+            if primedAhead.contains(where: { $0.id == t.id })
+                || locallyQueued.contains(where: { $0.id == t.id })
+                || queued.contains(t.id) { continue }
+            do {
+                let token = try await auth.currentToken()
+                try await SpotifyService(token: token).queueAdd(uri: t.uri)
+                primedAhead.append(t)
+            } catch { return }   // asleep / rate-limited — retry on next change
+        }
+    }
+
     /// The single Up Next source consumed by QueueView, UpNextPanel and the
     /// folded queue strip/column: the REAL queue whenever it has anything (v0.3.6 — it
     /// often omits the current track, which used to get the whole list thrown
@@ -177,6 +245,7 @@ final class PlayerViewModel: ObservableObject {
     private var upNextValue: [Track] = []
 
     var upNextItems: [Track] {
+        ensurePlayOrder()   // v0.6.16: order must be fresh BEFORE the memo key
         let key = UpNextKey(
             curID: track?.id,
             shuffle: shuffle,
@@ -194,34 +263,41 @@ final class PlayerViewModel: ObservableObject {
         var out: [Track] = []
         if let t = track { out.append(t) }
         var rest: [Track]
-        // v0.5.8: with shuffle ON and no real queue data, showing playlist
-        // order is a lie (owner: "shuffle toggle does not shuffle the queue").
-        // Show a STABLE seeded shuffle of the WHOLE context instead — not
-        // just the suffix after the current track (review #27 F3: under
-        // shuffle, earlier tracks are legitimate next candidates). Same
-        // order every redraw; re-seeds when the song changes. The
-        // forward-skip fallback consumes THIS list, so buttons and UI agree.
-        // v0.5.9: applies even when the queue endpoint is non-empty — Spotify
-        // returns the context continuation in ORDER there regardless of
-        // shuffle (the order is decided at next() time), so the raw queue
-        // lies about order too (owner: "queue started to look like the
-        // playlist track again. In exact order."). Only take over once the
-        // context tracks are loaded for THIS context; pending local adds
-        // still lead (they really do play first).
-        if shuffle, let seed = context?.uri, contextItemsURI == seed,
-           !contextItems.isEmpty {   // review #30: don't collapse to current+pending on an empty fetch
-            rest = contextItems.filter { $0.id != curID }
-            var rng = SeededRNG(seed: seed + ":" + (curID ?? ""))
-            rest.shuffle(using: &rng)
-        } else if shuffle, queueItems.isEmpty, let seed = context?.uri {
-            rest = upNextSource.filter { $0.id != curID }
-            var rng = SeededRNG(seed: seed + ":" + (curID ?? ""))
-            rest.shuffle(using: &rng)
+        // v0.6.16 (owner: "queue shows 1,2,3 but plays song N"): with shuffle
+        // ON the app OWNS the order — playOrder is a stable per-context
+        // shuffle that also drives playback (skip via /next consuming the
+        // primed queue head; natural end via the primed queue). The old
+        // per-curID re-seeded guess is gone: it re-shuffled every track
+        // change and matched Spotify's hidden server-side order by luck only.
+        // Head of the list = the REAL queue as far as the endpoint knows
+        // (primed + user adds interleaved in true FIFO), then fresh local
+        // adds the endpoint hasn't reported yet, then the playOrder tail.
+        if shuffle, !playOrder.isEmpty {
+            let knownIDs = Set(primedAhead.map(\.id)).union(pendingIDs)
+            let realHead = queueItems.filter { $0.id != curID && knownIDs.contains($0.id) }
+            let endpointIDs = Set(queueItems.map(\.id))
+            let freshAdds = pending.filter { !endpointIDs.contains($0.id) }
+            var tail: [Track]
+            let anchorID = realHead.last?.id ?? curID
+            if let ai = playOrder.firstIndex(where: { $0.id == anchorID }) {
+                // v0.6.16 review #88 M2: a user-queued track can sit BEFORE
+                // curID in playOrder (anchor behind us) — its tail would
+                // re-introduce the current track. Filter it defensively.
+                tail = Array(playOrder[(ai + 1)...]).filter { $0.id != curID }
+            } else if let ai = playOrder.firstIndex(where: { $0.id == curID }) {
+                tail = Array(playOrder[(ai + 1)...])
+            } else {
+                tail = playOrder.filter { $0.id != curID }
+            }
+            rest = realHead + freshAdds + tail
+            var seen = Set(rest.map(\.id))
+            rest = rest.filter { seen.insert($0.id).inserted }
+            out.append(contentsOf: rest)   // pending already folded in above
         } else {
             rest = rotateToCurrent(upNextSource).filter { $0.id != curID }
+            out.append(contentsOf: pending)
+            out.append(contentsOf: rest.filter { !pendingIDs.contains($0.id) })
         }
-        out.append(contentsOf: pending)
-        out.append(contentsOf: rest.filter { !pendingIDs.contains($0.id) })
         upNextKey = key
         upNextValue = out
         return out
@@ -277,6 +353,10 @@ final class PlayerViewModel: ObservableObject {
             let wasPlaying = isPlaying
             let angleNow = spinAngle(at: Date())   // capture BEFORE isPlaying mutates
             var trackChanged = false
+            // v0.6.16: natural-end pair for the scratch animation — set when
+            // the player advanced on its own (song ended), NOT while our own
+            // intermission/skip is driving the change.
+            var naturalEndPair: (old: Track, new: Track)? = nil
             if let s = state {
                 // v0.6.10 efficiency: @Published fires objectWillChange on
                 // EVERY assignment, even of an equal value — so the old
@@ -295,12 +375,19 @@ final class PlayerViewModel: ObservableObject {
                         playHistory.append(old)
                         if playHistory.count > 50 { playHistory.removeFirst() }
                     }
+                    if let old = track, wasPlaying,
+                       !intermissionInFlight, !commandInFlight {
+                        naturalEndPair = (old, item)
+                    }
                     suppressHistoryAppend = false
                     track = item
                     durationMs = max(item.durationMs, 1)
                     trackChanged = true
                     // A locally-queued song just started — it is no longer pending.
                     locallyQueued.removeAll { $0.id == item.id }
+                    // v0.6.16: a primed queue track just played (natural end
+                    // or /next consuming the queue head) — retire it.
+                    if primedAhead.first?.id == item.id { primedAhead.removeFirst() }
                 }
                 if let p = s.progressMs, p != progressMs { progressMs = p }
                 if let sh = s.shuffleState {
@@ -335,6 +422,15 @@ final class PlayerViewModel: ObservableObject {
                 lastContextFetch = nil
                 locallyQueued = []
                 pendingQueueAdds = []
+                primedAhead = []
+                // v0.6.16 review #88 M1: the shuffle branch keys on
+                // !playOrder.isEmpty, NOT on context — leaving the order
+                // alive after session death showed the whole previous
+                // context as ghost Up Next (and broke upNextIsEmpty's
+                // equivalence). Clear the order too.
+                playOrder = []
+                playOrderKeyFull = nil
+                playOrderBase = nil
             }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
@@ -394,6 +490,20 @@ final class PlayerViewModel: ObservableObject {
                 for t in upNextItems.prefix(3) {
                     if let u = t.artworkURL { ImageLoader.shared.load(u) }
                 }
+                // v0.6.16: keep Spotify's queue primed with the playOrder
+                // successors so the NEXT natural end/skip also follows the
+                // displayed order.
+                if shuffle { await primeQueue() }
+            }
+            // v0.6.16 (owner: "animation does not play when the song naturally
+            // ends"): a track change we did NOT cause routes through the SAME
+            // needle-scratch intermission as skip/previous — the incoming
+            // track already started, so the action is a no-op and the
+            // choreography is pure visuals (lift → roll old→new → drop →
+            // resume). External skips (Spotify app, headphones) animate too.
+            if let (outgoing, incoming) = naturalEndPair {
+                Task { await self.intermission(forward: true, incoming: incoming,
+                                               outgoing: outgoing) {} }
             }
             // v0.3.5: device woke up — flush queue adds parked while asleep.
             if hasSession, isPlaying, !pendingQueueAdds.isEmpty {
@@ -557,7 +667,7 @@ final class PlayerViewModel: ObservableObject {
     /// no animation) when the setting is off or the app is backgrounded.
     /// A scratch failure never blocks the transition — playScratch() just
     /// returns false and the visuals keep rolling.
-    func intermission(forward: Bool, incoming: Track? = nil,
+    func intermission(forward: Bool, incoming: Track? = nil, outgoing: Track? = nil,
                       then action: @escaping () async -> Void) async {
         guard SettingsStore.shared.scratchEnabled,
               UIApplication.shared.applicationState == .active   // main actor: safe here
@@ -577,7 +687,10 @@ final class PlayerViewModel: ObservableObject {
         isPlaying = false
         await run { try await $0.pause() }
         swapForward = forward
-        swapOutgoing = track           // outgoing record keeps the OLD art
+        // v0.6.16: natural-end callers pass the OUTGOING track explicitly —
+        // live `track` already advanced to the new song by the time sample()
+        // notices, so the old cover must come from the caller.
+        swapOutgoing = outgoing ?? track           // outgoing record keeps the OLD art
         // v0.6.7: predict the INCOMING track so the new record rolls in with
         // the NEW cover from the start — live `track` only advances after the
         // skip round-trip + poll, which lands after the roll is over. Same
@@ -709,6 +822,10 @@ final class PlayerViewModel: ObservableObject {
     /// Awaitable core of playFromQueue — the intermission's `action` needs
     /// to await the command so the resume can't race a slow context play.
     private func playFromQueueInner(uri: String) async {
+        // v0.6.16: a tapped track that was also queue-primed plays now via
+        // direct play; retire it from our primed bookkeeping so display and
+        // re-priming stay honest.
+        primedAhead.removeAll { $0.uri == uri }
         if let ctx = context?.uri,
            contextItemsURI == ctx,
            contextItems.contains(where: { $0.uri == uri }) {
@@ -746,6 +863,10 @@ final class PlayerViewModel: ObservableObject {
             do {
                 let token = try await auth.currentToken()
                 try await SpotifyService(token: token).setShuffle(on, smart: smart)
+                // v0.6.16: shuffle just came ON (or the app re-attached to a
+                // shuffled session) — seed the primed queue immediately so
+                // the very next end/skip already follows playOrder.
+                if on { await self.primeQueue() }
             } catch let error {
                 // v0.5.9 review #30: a stale tap's failure must not revert a
                 // newer tap's state.

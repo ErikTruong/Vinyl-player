@@ -1048,3 +1048,42 @@ Standard Apple-sanctioned API (iOS 2+), no background modes needed —
 playback runs in Spotify's own app/device (its background audio keeps
 it alive when the screen sleeps); this only stops the screen dimming
 while you watch the turntable. About ▸ 0.6.15.
+
+## 2026-12-14 — v0.6.16: TRUE queue order + natural-end animation
+
+Owner two-fer: (1) Up Next showed 1,2,3 but song N played — Spotify's
+server-side shuffle order is unknowable via the API, so the displayed
+list (a per-track re-seeded guess) could never match reality. (2) The
+scratch animation played on skip/previous but NOT on natural end —
+Spotify auto-advanced and sample() just swapped the cover silently.
+
+FIX 1 — the APP now owns the shuffle order:
+- playOrder: stable seeded shuffle per (context, session salt, count).
+  Same order all session; fresh order next session. Drives the display.
+- Queue priming: after every track change (and on shuffle-toggle ON),
+  the app POSTs the next 2 playOrder successors to /me/player/queue
+  (Premium FIFO "play next" queue; plays before context continuation;
+  /next consumes its head). So BOTH skip and natural end land on the
+  displayed successor. No queue-remove API exists → window stays at 2;
+  priming failures (asleep/429) self-retry on next change. (Docs say
+  the queue endpoint is Premium-only; the app's v0.3.2 notes observed
+  it working on free — either way priming degrades silently.)
+- Display head = real queue (primed + user adds interleaved in true
+  FIFO per the queue endpoint) + fresh local adds + playOrder tail.
+- primedAhead bookkeeping: head retired when it plays; queue taps
+  retire their primed copy; session-death reset clears everything.
+- Non-shuffle mode untouched (playlist order was already truthful).
+
+FIX 2 — natural end animates: sample() captures (old,new) when the
+player advances on its own (wasPlaying, not our intermission, not a
+command in flight) and routes it through the SAME intermission with
+an explicit outgoing track and a no-op action — lift → roll old→new
+→ drop → resume, identical choreography to skip. External skips
+(Spotify app/headphones) animate too. intermission gained the
+outgoing: parameter (live track already advanced by the time sample
+notices).
+
+Verified against Spotify docs: queue endpoint = Premium-only FIFO,
+no removal API, "order of execution not guaranteed" vs other player
+endpoints → priming is sequenced after state reads, never raced.
+About ▸ 0.6.16.
