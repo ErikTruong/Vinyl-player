@@ -432,6 +432,28 @@ final class PlayerViewModel: ObservableObject {
                 playOrderKeyFull = nil
                 playOrderBase = nil
             }
+            // v0.6.17 (owner: "cover shows the next song, then goes back to
+            // the original, THEN the records roll"): arm the swap overlay in
+            // the SAME publish turn as `track = item` above. The intermission
+            // Task below starts after several awaits (token/queue/prime), so
+            // SwiftUI used to render one frame of the NEW cover on the bare
+            // stage before the overlay appeared with the OLD record — the
+            // flash. Arming here means the first frame after the change is
+            // already the overlay holding the old record; the Task only
+            // drives the choreography from here on. Review #93 F1: mirror
+            // intermission's guard-1 condition — with scratch disabled or
+            // the app backgrounded nothing will animate, and pre-arming
+            // anyway would freeze the OLD cover on stage for the duration
+            // of the awaits (a regression vs the instant clean swap).
+            if let (oldT, newT) = naturalEndPair,
+               SettingsStore.shared.scratchEnabled,
+               UIApplication.shared.applicationState == .active {
+                swapForward = true
+                swapOutgoing = oldT
+                swapIncoming = newT
+                swapPhase = .armLift
+                if let art = newT.artworkURL { ImageLoader.shared.load(art) }
+            }
             if wasPlaying != isPlaying {
                 spinBaseAngle = angleNow
                 spinBaseDate = Date()
@@ -553,7 +575,12 @@ final class PlayerViewModel: ObservableObject {
                 : try await svc.albumItems(id)
             guard !Task.isCancelled else { return }
             contextItems = items
-            contextItemsURI = ctx.uri
+            // v0.6.17 review #93 F2: a SUCCESSFUL-BUT-EMPTY fetch must not
+            // mark the pool as loaded — contextItemsURI is the "loaded for
+            // this context" flag (ensurePlayOrder + Up Next key read it), so
+            // claiming it on an empty result starved Up Next to one row with
+            // no further retry intent. Empty now keeps the 30 s gate retrying.
+            contextItemsURI = items.isEmpty ? nil : ctx.uri
         } catch SpotifyError.rateLimited(let retry) {
             // v0.6.11: same policy as refreshQueue/sample/run — honor
             // Retry-After instead of retrying into a 429.
@@ -671,7 +698,20 @@ final class PlayerViewModel: ObservableObject {
                       then action: @escaping () async -> Void) async {
         guard SettingsStore.shared.scratchEnabled,
               UIApplication.shared.applicationState == .active   // main actor: safe here
-        else { await action(); return }
+        else {
+            // v0.6.17: sample() pre-arms the overlay the same turn it learns
+            // of a natural end; a skipped choreography must release it or the
+            // stage stays frozen on the old record. Review #93 note: only
+            // when no intermission is in flight — a concurrent one OWNS the
+            // swap state (its defer clears it) and must not be blanked here.
+            if !intermissionInFlight {
+                swapPhase = .idle
+                swapOutgoing = nil
+                swapIncoming = nil
+            }
+            await action()
+            return
+        }
         guard !intermissionInFlight else { return }
         intermissionInFlight = true
         defer {

@@ -1087,3 +1087,40 @@ Verified against Spotify docs: queue endpoint = Premium-only FIFO,
 no removal API, "order of execution not guaranteed" vs other player
 endpoints → priming is sequenced after state reads, never raced.
 About ▸ 0.6.16.
+
+## 2026-12-15 — v0.6.17: natural-end flash fix + queue-pool correctness
+
+Owner device test of v0.6.16: order + natural-end animation work, but
+two defects.
+
+**1) Natural-end flash: new cover appeared on the record, snapped back
+to the old one, then the roll played.** Cause: sample() published
+`track = item` immediately, but the intermission Task (which arms the
+swap overlay with the OLD cover) only started after several awaits —
+SwiftUI rendered one frame of the new cover on the bare stage first.
+Fix: sample() now arms the overlay (swapOutgoing/Incoming/Phase =
+.armLift + artwork warm) synchronously in the SAME publish turn as the
+track change, before any await; the intermission Task just drives the
+choreography from there. Mirrored guard-1 conditions (scratch enabled +
+app active) on the pre-arm (review #93 F1) so scratch-disabled users
+keep their instant clean swap, and intermission's early-return guard
+releases a pre-armed overlay — but only when no other intermission
+owns the swap state. The truth-wait loop exits immediately for natural
+ends (track already ≠ outgoing), so no added latency.
+
+**2) Queue collapsed to a single row (the current song).** Up Next's
+tail comes from `contextItems`. Review #93 F2 corrected my first
+diagnosis: the pool fetch already runs EVERY sample tick (30 s
+per-context retry gate), not only on track change. The real hole: a
+SUCCESSFUL-BUT-EMPTY playlist fetch set `contextItemsURI`, the
+"loaded-for-context" flag, so ensurePlayOrder treated the pool as
+ready while it was empty → shuffle branch stayed off → Up Next fell
+back to the raw queue endpoint (often empty on free) → one row. Fix:
+an empty fetch no longer claims the flag, so the per-tick retry keeps
+trying every 30 s until the pool is real. Residual (by design): radio/
+mix/artist contexts have no fetchable pool — Up Next shows the real
+queue there, which may be short. If the owner still sees a 1-row list
+on a *playlist* context after this, the fetch itself is failing and
+the next step is surfacing that error instead of silence.
+
+About ▸ 0.6.17.
