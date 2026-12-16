@@ -104,14 +104,27 @@ final class ScratchPlayer: NSObject, AVAudioPlayerDelegate {
         // flag == false means it stopped early (e.g. interruption right at
         // the end) — report honestly; the caller only uses this for logging
         // semantics, the transition proceeds either way.
-        DispatchQueue.main.async { self.finish(played: flag) }
+        // v0.6.25 audit C4: identity guard — a callback delayed on the main
+        // queue (main-thread jank) from an ALREADY-finished play must not
+        // terminate a new in-flight play. The safety-timeout path has the
+        // generation guard; the delegate path needed the player guard.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, player === self.player else { return }
+            self.finish(played: flag)
+        }
     }
 
     func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        DispatchQueue.main.async { self.finish(played: false) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, player === self.player else { return }
+            self.finish(played: false)
+        }
     }
 
     func audioPlayerBeginInterruption(_ player: AVAudioPlayer) {
-        DispatchQueue.main.async { self.finish(played: false) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, player === self.player else { return }
+            self.finish(played: false)
+        }
     }
 }

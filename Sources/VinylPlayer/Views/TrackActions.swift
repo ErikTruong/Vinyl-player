@@ -71,7 +71,7 @@ struct AddToPlaylistSheet: View {
                 ForEach(playlists) { pl in
                     Button { add(to: pl) } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(url: pl.bestImage)
+                            ArtworkView(url: pl.bestImage, targetPx: 128)
                                 .frame(width: 38, height: 38)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                             Text(pl.name).lineLimit(1)

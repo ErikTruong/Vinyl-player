@@ -173,8 +173,21 @@ final class AuthManager: ObservableObject {
         SecItemDelete(base as CFDictionary)
         var add = base
         add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
+        // v0.6.25 audit S1: was AfterFirstUnlock — a stolen, powered-on
+        // device (or one rebooted + unlocked by forensic tooling) exposed
+        // the refresh token until the next reboot. ThisDeviceOnly also
+        // blocks Keychain restore onto another device.
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        // Review #110 F1: passcode-LESS devices cannot store anything in
+        // that class (SecItemAdd → errSecInteractionNotAllowed) — with the
+        // delete above already done, ignoring the status would strand the
+        // user in a permanent login loop. Fall back to
+        // AfterFirstUnlockThisDeviceOnly: still device-bound (no iCloud
+        // restore migration), just the weaker lock.
+        if SecItemAdd(add as CFDictionary, nil) == errSecInteractionNotAllowed {
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(add as CFDictionary, nil)
+        }
     }
 
     private func loadFromKeychain() {

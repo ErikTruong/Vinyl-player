@@ -1312,3 +1312,59 @@ Also folded in the two v0.6.23 reviewer follow-ups:
    with the rest of the account state.
 
 About ▸ 0.6.24.
+
+## 2026-12-16 — v0.6.25: full-codebase audit batch (security + efficiency + tidy)
+
+Three parallel read-only audits (security / core logic / render paths)
+over the whole tree; every finding verified against source before
+fixing. Batch contents:
+
+SECURITY
+- S1 AuthManager: Keychain accessibility AfterFirstUnlock →
+  WhenPasscodeSetThisDeviceOnly (stolen powered-on device no longer
+  exposes the refresh token; passcode change → clean re-login).
+  Review #110 F1: passcode-less devices reject that class on SecItemAdd —
+  falls back to AfterFirstUnlockThisDeviceOnly (still device-bound) so
+  they never strand in a login loop.
+- S3 SpotifyService: playlist/album IDs validated \A[A-Za-z0-9]+\z
+  before URL-path interpolation (path-shift hardening).
+- Audits confirmed CLEAN: PKCE entropy/state, header-only tokens, TLS,
+  zero secrets in all 104 git revisions, public IPA contains no secret.
+
+CORE LOGIC
+- C1 sample() coalescing (sampleInFlight): a skip fired 3–4 concurrent
+  GET /me/player (poller + truth-wait loop + run follow-up); out-of-order
+  responses could mis-file playHistory. Concurrent callers now await the
+  in-flight fetch.
+- C2 refreshQueue honors the shared 429 backoff gate.
+- C3 parked-adds flush stops at first failure, re-parks the remainder.
+- C4 ScratchPlayer delegate callbacks guard player identity (a delayed
+  callback can no longer kill a newer play).
+- C5 TintStore averages the ImageLoader-cached cover instead of
+  re-downloading the same JPEG per track change.
+- C6 pagedTracks advances offset by RAW page size.
+- C8 pendingQueueAdds capped at 30 (was unbounded).
+
+RENDER PATHS
+- R1 progressMs no longer @Published (zero raw readers): kills the 1 Hz
+  invalidation storm over every view incl. the hidden queue; explicit
+  objectWillChange at endScrub + sign-out wipe.
+- R2 ArtworkView/ImageLoader: ImageIO decode-time downsampling, cache
+  keyed url@px; thumbnails (36–56 pt) no longer decode/cache 1.6 MB
+  full covers — queue-scroll cache thrash gone.
+- R3/R5 QueueView/UpNextPanel/QueueColumn bind the memoized list once
+  per body (was double-accessed).
+- R4 SettingsView de-subscribed from the VM (v0.6.11 pattern).
+- R6 ImageLoader completion notifies coalesced (~120 ms window).
+- R7 Tonearm psi builds ArmGeometry once per call (was ~3).
+- R8 Underglow masks before rotating (rotation-invariant mask —
+  pixel-identical, one less per-frame mask pass).
+- R9 dead code: SearchView.PlaylistRow, PlayerViewModel.fraction.
+- R10 version string → Config.appVersion single source.
+
+Deferred by design (documented): ImageLoader per-view download
+cancellation (debounce covers the storm; cancel risks cross-view
+starvation), URL-scheme callback squatting (PKCE makes it inert),
+primeQueue curID skip from v0.6.24 review.
+
+About ▸ 0.6.25.

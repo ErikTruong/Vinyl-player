@@ -7,15 +7,19 @@ struct QueueView: View {
     @State private var addToPlaylistTrack: Track?
 
     var body: some View {
+        // v0.6.25 audit R3: read the memoized list ONCE per body — the
+        // ForEach and the empty-state overlay each accessed vm.upNextItems,
+        // rebuilding the memo key (string joins over 244 ids) twice.
+        let items = vm.upNextItems
         NavigationStack {
             List {
                 // v0.3: upNextItems falls back to the playing playlist/album
                 // when /me/player/queue is empty (common on free accounts).
-                ForEach(vm.upNextItems) { track in
+                ForEach(items) { track in
                     let isCurrent = track.id == vm.track?.id
                     Button { vm.playFromQueueAnimated(track) } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(url: track.artworkURL)
+                            ArtworkView(url: track.artworkURL, targetPx: 160)
                                 .frame(width: 46, height: 46)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                             VStack(alignment: .leading, spacing: 2) {
@@ -44,7 +48,7 @@ struct QueueView: View {
                 }
             }
             .overlay {
-                if vm.upNextItems.isEmpty {
+                if items.isEmpty {
                     Text("Nothing queued — start a playlist from the Playlists tab")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -99,7 +103,7 @@ struct UpNextPanel: View {
                         let isCurrent = track.id == vm.track?.id
                         Button { vm.playFromQueueAnimated(track) } label: {
                             HStack(spacing: 8) {
-                                ArtworkView(url: track.artworkURL)
+                                ArtworkView(url: track.artworkURL, targetPx: 128)
                                     .frame(width: 38, height: 38)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                 VStack(alignment: .leading, spacing: 2) {
@@ -154,9 +158,12 @@ struct QueueStrip: View {
     private var items: [Track] { Array(vm.upNextItems.prefix(20)) }
 
     var body: some View {
+        // v0.6.25 audit R5: bind the computed list once per body (was read
+        // twice: empty-check + ForEach).
+        let visible = items
         // v0.4 review (M1): collapse entirely when there's nothing queued —
         // no floating "UP NEXT" caption above the vinyl with no session.
-        if items.isEmpty {
+        if visible.isEmpty {
             EmptyView()
         } else {
         VStack(alignment: .leading, spacing: 2) {
@@ -167,11 +174,11 @@ struct QueueStrip: View {
                 .padding(.leading, 12)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(items) { track in
+                    ForEach(visible) { track in
                         let isCurrent = track.id == vm.track?.id
                         Button { vm.playFromQueueAnimated(track) } label: {
                             VStack(spacing: 3) {
-                                ArtworkView(url: track.artworkURL)
+                                ArtworkView(url: track.artworkURL, targetPx: 192)
                                     .frame(width: 56, height: 56)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                     .overlay(
@@ -206,13 +213,15 @@ struct QueueColumn: View {
     private var items: [Track] { Array(vm.upNextItems.prefix(20)) }
 
     var body: some View {
+        // v0.6.25 audit R5: bind once per body (was read twice).
+        let visible = items
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 8) {
-                ForEach(items) { track in
+                ForEach(visible) { track in
                     let isCurrent = track.id == vm.track?.id
                     Button { vm.playFromQueueAnimated(track) } label: {
                         HStack(spacing: 8) {
-                            ArtworkView(url: track.artworkURL)
+                            ArtworkView(url: track.artworkURL, targetPx: 128)
                                 .frame(width: 36, height: 36)
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 1) {

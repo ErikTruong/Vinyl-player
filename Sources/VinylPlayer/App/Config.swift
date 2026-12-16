@@ -12,4 +12,7 @@ enum Config {
     // refresh token.
     static let scopes = "user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-private playlist-read-private playlist-modify-private playlist-modify-public user-library-read"
     static let keychainService = "com.eriktruong.vinylplayer"
+    // v0.6.25 audit R10: single source for the About-screen version —
+    // bump HERE with each release (was a literal in RootView, drift-prone).
+    static let appVersion = "0.6.25"
 }

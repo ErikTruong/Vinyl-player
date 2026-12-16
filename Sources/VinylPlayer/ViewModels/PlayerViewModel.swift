@@ -65,7 +65,13 @@ final class PlayerViewModel: ObservableObject {
     @Published var contextItems: [Track] = []
 
     // Progress
-    @Published var progressMs: Int = 0
+    // v0.6.25 audit R1: was @Published — NO view reads it raw (every
+    // consumer goes through liveProgressMs inside a TimelineView), so the
+    // 1 Hz publish was a pure invalidation storm: every observing view incl.
+    // the hidden 244-row queue re-rendered every second. Plain var +
+    // explicit objectWillChange.send() at the writes that need an immediate
+    // redraw (endScrub, sign-out wipe) — same pattern as scrubPreviewMs.
+    var progressMs: Int = 0
     @Published var durationMs: Int = 1
     var scrubPreviewMs: Int?          // set while the user drags the needle
     private var lastSample = Date()
@@ -157,6 +163,7 @@ final class PlayerViewModel: ObservableObject {
                     // it), and the status line must not linger on login.
                     self.playHistory = []
                     self.progressMs = 0
+                    self.objectWillChange.send()   // v0.6.25 R1: plain var now
                     self.durationMs = 1
                     self.statusMessage = nil
                 }
@@ -171,10 +178,8 @@ final class PlayerViewModel: ObservableObject {
     /// direction change in Settings takes effect within 1 s, imperceptible.
     private var cachedSpinSign: Double = SettingsStore.shared.spinSign
 
-    var fraction: Double {
-        let target = scrubPreviewMs ?? progressMs
-        return min(max(Double(target) / Double(max(durationMs, 1)), 0), 1)
-    }
+    // v0.6.25 audit R9: dead code removed — `var fraction` had zero callers
+    // (VinylStage computes its own progress fraction locally).
 
     func spinAngle(at date: Date) -> Double {
         guard isPlaying else { return spinBaseAngle }
@@ -442,7 +447,23 @@ final class PlayerViewModel: ObservableObject {
 
     func stopPolling() { pollTask?.cancel(); pollTask = nil }
 
+    // v0.6.25 audit C1: coalescing handle. A skip fires sample() from the
+    // poller, the intermission truth-wait (150 ms loop) and run()'s delayed
+    // follow-up at once — 3–4 concurrent GET /me/player per skip, and two
+    // in-flight responses could land out of order and mis-file playHistory.
+    // Concurrent callers now await the in-flight fetch instead of starting
+    // their own (fresh result either way — it has not been fetched yet).
+    private var sampleInFlight: Task<Void, Never>?
+
     private func sample() async {
+        if let existing = sampleInFlight { await existing; return }
+        let body = Task { await self.sampleInner() }
+        sampleInFlight = body
+        defer { sampleInFlight = nil }
+        await body.value
+    }
+
+    private func sampleInner() async {
         // v0.6.10: spin direction refresh — once per tick instead of once
         // per animation frame (see cachedSpinSign). Before the rate-limit
         // guard so it still tracks Settings while polling is paused.
@@ -637,11 +658,17 @@ final class PlayerViewModel: ObservableObject {
                 let parked = pendingQueueAdds
                 pendingQueueAdds = []
                 let svc = SpotifyService(token: token)
-                for t in parked {
+                // v0.6.25 audit C3: stop at the FIRST failure and re-park
+                // the remainder — a dead device or a mid-flush 429 made
+                // every remaining POST fail in sequence, silently losing
+                // each rollback and spamming the status line.
+                for (idx, t) in parked.enumerated() {
                     do { try await svc.queueAdd(uri: t.uri) }
                     catch {
                         locallyQueued.removeAll { $0.id == t.id }
-                        setStatus("Couldn't queue “\(t.name)” — try again")
+                        setStatus("Couldn’t queue “\(t.name)” — try again")
+                        pendingQueueAdds.append(contentsOf: parked.dropFirst(idx + 1))
+                        break
                     }
                 }
             }
@@ -1067,6 +1094,9 @@ final class PlayerViewModel: ObservableObject {
             } catch SpotifyError.noActiveDevice {
                 if !pendingQueueAdds.contains(where: { $0.id == track.id }) {
                     pendingQueueAdds.append(track)
+                    // v0.6.25 audit C8: cap like locallyQueued (30) — entries
+                    // for evicted tracks must not accumulate unboundedly.
+                    if pendingQueueAdds.count > 30 { pendingQueueAdds.removeFirst() }
                 }
                 // v0.6.14: silent — the track already appeared in Up Next
                 // optimistically and flushes when the device wakes.
@@ -1083,6 +1113,10 @@ final class PlayerViewModel: ObservableObject {
 
     /// Pull GET /me/player/queue; keeps the previous list on transient errors.
     func refreshQueue() async {
+        // v0.6.25 audit C2: this entry point (pull-to-refresh, Queue tab
+        // .task) bypassed the shared 429 backoff gate every other caller
+        // honors — during a Retry-After window it dug the rate-limit hole.
+        guard Date() >= pollPauseUntil else { return }
         lastQueueFetch = Date()
         guard hasSession else { queueItems = []; return }
         do {
@@ -1132,6 +1166,9 @@ final class PlayerViewModel: ObservableObject {
         scrubPreviewMs = nil
         guard let target else { return }
         progressMs = target          // optimistic needle position
+        // v0.6.25 audit R1: progressMs is no longer @Published — a seek
+        // while PAUSED must still move the needle immediately.
+        objectWillChange.send()
         lastSample = Date()
         Task { await run { try await $0.seek(toMs: target) } }
     }

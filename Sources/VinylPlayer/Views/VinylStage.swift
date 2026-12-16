@@ -284,10 +284,14 @@ struct Tonearm: View {
     /// shown = -1 reproduces geo.psi(for: nil) exactly; 0...1 matches the
     /// in-play sweep.
     private func psi(for shown: Double) -> Double {
+        // v0.6.25 audit R7: geo is a computed property — reading beta0/beta1/
+        // phi separately rebuilt ArmGeometry (hypot/atan2/2×acos) ~3× per
+        // call, ~4× per frame. One build per call.
+        let g = geo
         let b = shown >= 0
-            ? geo.beta0 + (geo.beta1 - geo.beta0) * shown
-            : geo.beta0 - 0.22 * shown
-        return geo.phi - b
+            ? g.beta0 + (g.beta1 - g.beta0) * shown
+            : g.beta0 - 0.22 * shown
+        return g.phi - b
     }
 
     private func sync(initial: Bool = false) {
@@ -599,7 +603,11 @@ struct VinylStage: View {
                                             glow.opacity(0.0), glow.opacity(0.22),
                                             glow.opacity(0.0)]),
                 center: .center))
-                .rotationEffect(.degrees(angle))
+                // v0.6.25 audit R8: mask BEFORE rotation. The RadialGradient
+                // mask is radially symmetric = rotation-invariant, so the
+                // result is pixel-identical — but masked-first lets the
+                // masked layer be cached and rotated as a pure transform
+                // instead of re-running the mask pass every spin frame.
                 // Review #22 B1: View.mask's value overload requires Shape;
                 // RadialGradient is a ShapeStyle/View → must use the closure
                 // form (iOS 15+). Wide mask: peak just outside the disc
@@ -611,6 +619,7 @@ struct VinylStage: View {
                                 .init(color: .black.opacity(0), location: 1.0)],
                         center: .center, startRadius: 0, endRadius: s / 2)
                 }
+                .rotationEffect(.degrees(angle))
         }
         .frame(width: s, height: s)
         .blendMode(.screen)

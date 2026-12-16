@@ -114,7 +114,7 @@ struct TrackRow: View {
     let track: Track
     var body: some View {
         HStack(spacing: 12) {
-            ArtworkView(url: track.artworkURL)
+            ArtworkView(url: track.artworkURL, targetPx: 160)
                 .frame(width: 46, height: 46)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
@@ -125,23 +125,6 @@ struct TrackRow: View {
             Text(mmss(track.durationMs)).font(.caption).foregroundStyle(.secondary)
         }
         .contentShape(Rectangle())
-    }
-}
-
-struct PlaylistRow: View {
-    let playlist: Playlist
-    var body: some View {
-        HStack(spacing: 12) {
-            ArtworkView(url: playlist.bestImage)
-                .frame(width: 46, height: 46)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(playlist.name).lineLimit(1)
-                if let d = playlist.description, !d.isEmpty {
-                    Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-        }
     }
 }
 

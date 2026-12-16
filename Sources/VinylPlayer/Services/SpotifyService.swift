@@ -128,8 +128,20 @@ struct SpotifyService {
     /// v0.5.4: paginates past the 100-track page cap so long playlists are
     /// fully in contextItems (playFromQueue's context+offset path covers
     /// every track, not just the first 100).
+    // v0.6.25 audit S3: IDs are interpolated into URL PATHS. The host is
+    // hardcoded and the token rides in a header, so a poisoned ID cannot
+    // leak off-host — but a crafted ID containing / ? # could shift the
+    // request path to another endpoint with the user's token. Spotify IDs
+    // are alphanumeric by spec; reject anything else before interpolation.
+    private static func safeID(_ id: String) throws -> String {
+        guard !id.isEmpty,
+              id.range(of: "\\A[A-Za-z0-9]+\\z", options: .regularExpression) != nil
+        else { throw SpotifyError.network("Invalid Spotify ID") }
+        return id
+    }
+
     func playlistItems(_ playlistID: String) async throws -> [Track] {
-        try await pagedTracks("/playlists/\(playlistID)/items", pageSize: 100) { obj in
+        try await pagedTracks("/playlists/\(Self.safeID(playlistID))/items", pageSize: 100) { obj in
             SpotifyJSON.items(PlaylistItem.self, in: obj).compactMap(\.track)
         }
     }
@@ -137,7 +149,7 @@ struct SpotifyService {
     /// GET /albums/{id}/tracks — simplified track objects (no nested album);
     /// Track's lenient decoder fills the gaps. Album pages cap at 50.
     func albumItems(_ albumID: String) async throws -> [Track] {
-        try await pagedTracks("/albums/\(albumID)/tracks", pageSize: 50) { obj in
+        try await pagedTracks("/albums/\(Self.safeID(albumID))/tracks", pageSize: 50) { obj in
             SpotifyJSON.items(Track.self, in: obj)
         }
     }
@@ -166,7 +178,10 @@ struct SpotifyService {
             // true, and the server advances offsets by raw items anyway.
             let rawCount = (obj["items"] as? [Any])?.count ?? 0
             if !hasMore || rawCount == 0 { return out }
-            offset += pageSize
+            // v0.6.25 audit C6: advance by the RAW page size actually
+            // returned, not the requested pageSize — a short page with
+            // has_more=true used to silently skip the gap.
+            offset += rawCount
         }
         return out
     }
@@ -175,7 +190,7 @@ struct SpotifyService {
     /// Needs playlist-modify-private AND playlist-modify-public scopes —
     /// users must sign out/in once to grant them.
     func addToPlaylist(playlistId: String, uri: String) async throws {
-        try await requestVoid(.POST, "/playlists/\(playlistId)/items",
+        try await requestVoid(.POST, "/playlists/\(Self.safeID(playlistId))/items",
                               body: ["items": [["uri": uri]]])
     }
 

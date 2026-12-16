@@ -193,7 +193,10 @@ struct VinylScreen: View {
 struct SettingsView: View {
     @EnvironmentObject var auth: AuthManager
     @EnvironmentObject var settings: SettingsStore
-    @EnvironmentObject var vm: PlayerViewModel
+    // v0.6.25 audit R4: was @EnvironmentObject — the whole settings list
+    // re-rendered on every VM publish for ONE preview tile (v0.6.11
+    // action-only pattern; the tile refreshes on the next body evaluation).
+    private var vm: PlayerViewModel { PlayerViewModel.shared }
 
     private let tileColumns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
@@ -261,7 +264,7 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.24")
+                    LabeledContent("App", value: "Vinyl Player \(Config.appVersion)")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
                 }
             }
@@ -305,7 +308,7 @@ struct SettingsView: View {
             case RecordStyle.pictureKey:
                 if let art = vm.track?.artworkURL {
                     // picture disc preview uses the current cover when known
-                    ArtworkView(url: art).clipShape(Circle())
+                    ArtworkView(url: art, targetPx: 192).clipShape(Circle())
                 } else {
                     Circle().fill(
                         LinearGradient(colors: [Color(hex: 0x3A1C71), Color(hex: 0xD76D77)],
