@@ -304,6 +304,10 @@ final class PlayerViewModel: ObservableObject {
         let queueIDs: String
         let queueArt: Int
         let pendingIDs: String
+        // v0.6.22: realHead reads primedAhead (knownIDs) — a key that omits
+        // it can serve a stale value (e.g. a 1-row list computed before the
+        // first prime) forever, because priming alone changes no keyed input.
+        let primedIDs: String
     }
     private var upNextKey: UpNextKey?
     private var upNextValue: [Track] = []
@@ -318,7 +322,8 @@ final class PlayerViewModel: ObservableObject {
             ctxCount: contextItems.count,
             queueIDs: queueItems.map(\.id).joined(separator: "|"),
             queueArt: queueItems.reduce(0) { $0 &+ ($1.artworkURL == nil ? 0 : 1) },
-            pendingIDs: locallyQueued.map(\.id).joined(separator: "|")
+            pendingIDs: locallyQueued.map(\.id).joined(separator: "|"),
+            primedIDs: primedAhead.map(\.id).joined(separator: "|")
         )
         if key == upNextKey { return upNextValue }
         let curID = track?.id
@@ -343,13 +348,24 @@ final class PlayerViewModel: ObservableObject {
             let freshAdds = pending.filter { !endpointIDs.contains($0.id) }
             var tail: [Track]
             let anchorID = realHead.last?.id ?? curID
+            // v0.6.22 (owner diagnostics: pool=81 order=81 primed=2 yet
+            // upNext=1): the after-anchor slice DEAD-ENDS at the end of
+            // playOrder — anchor at/near the last index → tail=[] → the
+            // queue collapses to the current row, and primeQueue cannot
+            // prime past the end either, so Spotify plays its own order
+            // and the collapse persists across changes. A shuffled
+            // playlist is a rotation: wrap the tail cyclically
+            // (everything except the anchor itself).
+            func cyclicTail(after index: Int) -> [Track] {
+                Array(playOrder[(index + 1)...]) + Array(playOrder[0..<index])
+            }
             if let ai = playOrder.firstIndex(where: { $0.id == anchorID }) {
                 // v0.6.16 review #88 M2: a user-queued track can sit BEFORE
                 // curID in playOrder (anchor behind us) — its tail would
                 // re-introduce the current track. Filter it defensively.
-                tail = Array(playOrder[(ai + 1)...]).filter { $0.id != curID }
+                tail = cyclicTail(after: ai).filter { $0.id != curID }
             } else if let ai = playOrder.firstIndex(where: { $0.id == curID }) {
-                tail = Array(playOrder[(ai + 1)...])
+                tail = cyclicTail(after: ai).filter { $0.id != curID }
             } else {
                 tail = playOrder.filter { $0.id != curID }
             }

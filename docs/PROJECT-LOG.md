@@ -1236,3 +1236,30 @@ Owner flow: install, reproduce, screenshot Settings ▸ Diagnostics while
 the queue is missing → the exact starved input is visible.
 
 About ▸ 0.6.21.
+
+## 2026-12-15 — v0.6.22: the Diagnostics panel caught it — shuffle tail dead-end + stale memo
+
+Owner's screenshot while the queue was missing: session playing, pool
+81 loaded=match, order=81, primed=2, queue non-empty, poll fresh, zero
+errors — and upNext=1. Every input healthy, the DISPLAY COMPUTATION
+itself produced one row. Two defects in upNextItems' shuffle branch,
+both fixed:
+
+F1 (dead-end tail): tail = playOrder[(anchor+1)...] is EMPTY when the
+anchor (current track, or last primed track visible in the queue) sits
+at the last index of the shuffle order — the list collapses to the
+current row. primeQueue cannot prime past the end either, so Spotify
+plays its own order and the collapse persists across changes. A
+shuffled playlist is a rotation: the tail now WRAPS CYCLICALLY
+(everything except the anchor), so with a pool of N the list always
+shows N-1+ rows. The #88 M2 defensive curID-filter is kept on both
+indexed branches (the wrap can re-introduce curID).
+
+F2 (stale memo): UpNextKey omitted primedAhead, but realHead reads it
+(knownIDs) — priming alone changed no keyed input, so a value computed
+before the first prime could be served forever. primedIDs joined into
+the key.
+
+Diagnostics panel stays until the owner confirms the fix.
+
+About ▸ 0.6.22.
