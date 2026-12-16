@@ -38,11 +38,10 @@ final class TintStore: ObservableObject {
         // v0.6.25 audit C5: if ImageLoader already holds the full-size
         // cover (the disc loads it on every track change), average THAT
         // instead of downloading the identical JPEG a second time.
-        // CIImage(uiImage:) is built HERE on the MainActor (UIImage is
-        // MainActor-isolated — CI rejected it inside a detached closure)
-        // and handed off; CIContext/CIImage are documented thread-safe.
-        if let cachedImg = ImageLoader.shared.image(for: url) {
-            let ci = CIImage(uiImage: cachedImg)
+        // Xcode 27 SDK imports UIKit's initWithImage: as CIImage(image:)
+        // (the old uiImage: label is gone) and it is failable.
+        if let cachedImg = ImageLoader.shared.image(for: url),
+           let ci = CIImage(image: cachedImg) {
             Task { [weak self] in
                 let computed = await Task.detached(priority: .utility) { Self.average(ci: ci) }.value
                 guard let self, self.requestURL == url else { return }
