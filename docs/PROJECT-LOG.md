@@ -1168,3 +1168,46 @@ upNextIsEmpty equivalence holds: track==nil → firstIndex(nil-id) is
 nil → non-empty queue wins exactly as before.
 
 About ▸ 0.6.19.
+
+## 2026-12-15 — v0.6.20: a 204 is a desync, not a death — stop wiping the queue
+
+Owner on 0.6.19: "issue has not been resolved." v0.6.18/19 fixed the
+queue-masking SYMPTOMS but not the real trigger. A live API probe
+(polling /me/player + /me/player/queue every 4 s) caught the collapse:
+the queue endpoint held 20 valid successors right up until /me/player
+flipped 200 → 204 (no active device). Owner confirmed music kept
+playing and the collapse came mid-song with no skip.
+
+Root cause: the v0.3.2 session-death path. A single 204 started a 90 s
+grace, then a full reset cleared track, queueItems, contextItems,
+contextItemsURI and playOrder. With everything nil, upNextSource is
+empty → upNextIsEmpty true → the queue UI vanished. Spotify
+intermittently returns 204 (device briefly deregisters during shuffle
+transitions / network blips) while audio keeps playing — the Connect
+device record desyncs, the session is NOT dead.
+
+Fix: a persistent 204 is now treated as PAUSED, not dead. The reset
+block is gone from sample(); hasSession stays true so refreshQueue and
+refreshContextTracksIfNeeded keep the context pool loaded, and the
+queue falls through to the playlist pool exactly as it did before the
+blip. Only the device-queue bookkeeping (locallyQueued, primedAhead) is
+dropped once the desync is confirmed (>10 s without a live read), since
+a device re-registration wipes Spotify's queue anyway. queueItems is
+left to refreshQueue so a sub-10 s blip that keeps the queue intact
+doesn't flicker. pendingQueueAdds survive to retry on the next live
+sample (v0.3.5).
+
+The full state wipe moves to sign-out (PlayerViewModel.init observes
+AuthManager.$isSignedIn): with the 90 s reset gone, sign-out is the only
+event that must clear the display, otherwise the previous user's
+track/queue would linger after signing out and back in (the VM is a
+singleton).
+
+About ▸ 0.6.20.
+
+Review #100 (SHIP) hardening folded in: sign-out wipe guard now also
+fires for session-less queue adds (F1); wipe also clears playHistory,
+progress and the status line so nothing leaks across accounts (F2/F6);
+sample() drops a playerState response that lands after sign-out (F3);
+queue adds still pending POST survive the desync bookkeeping drop (F4);
+ended-watchdog-during-desync documented as accepted (F5).

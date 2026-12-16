@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import Combine
 
 /// v0.6.5 (mockup v23): phases of the song-change choreography driven by
 /// PlayerViewModel.intermission. VinylStage maps each phase to a visual:
@@ -110,6 +111,53 @@ final class PlayerViewModel: ObservableObject {
     private var contextItemsURI: String?
     private var statusSetAt = Date.distantPast
     private let auth = AuthManager.shared
+    private var cancellables = Set<AnyCancellable>()
+
+    /// v0.6.20: with the 90 s session-death reset gone (a 204 no longer means
+    /// "dead"), sign-out is the ONLY event that must wipe the display —
+    /// otherwise the previous user's track/queue would sit on screen after
+    /// signing out and back in (the VM is a singleton).
+    private init() {
+        auth.$isSignedIn
+            .receive(on: RunLoop.main)
+            .sink { [weak self] signedIn in
+                // Hop through the main actor: the sink closure is not
+                // MainActor-isolated and the VM is @MainActor.
+                Task { @MainActor [weak self] in
+                    guard let self, !signedIn,
+                          self.hasSession || self.track != nil
+                            || !self.contextItems.isEmpty
+                            // review #100 F1: queue adds can exist with no
+                            // session (queueAdd parks while device is dead)
+                            || !self.locallyQueued.isEmpty
+                            || !self.pendingQueueAdds.isEmpty
+                            || self.contextItemsURI != nil
+                            || self.playOrderKeyFull != nil else { return }
+                    self.hasSession = false
+                    self.isPlaying = false
+                    self.track = nil
+                    self.queueItems = []
+                    self.context = nil
+                    self.contextItems = []
+                    self.contextItemsURI = nil
+                    self.lastContextFetch = nil
+                    self.locallyQueued = []
+                    self.pendingQueueAdds = []
+                    self.primedAhead = []
+                    self.playOrder = []
+                    self.playOrderKeyFull = nil
+                    self.playOrderBase = nil
+                    // review #100 F2/F6: previous user's history must not
+                    // survive into the next account (skip-back would replay
+                    // it), and the status line must not linger on login.
+                    self.playHistory = []
+                    self.progressMs = 0
+                    self.durationMs = 1
+                    self.statusMessage = nil
+                }
+            }
+            .store(in: &cancellables)
+    }
 
     /// Spin direction from Settings (v0.2 customization).
     /// v0.6.10 efficiency: spinAngle() runs 1–4× per animation frame inside
@@ -364,7 +412,10 @@ final class PlayerViewModel: ObservableObject {
         do {
             let token = try await auth.currentToken()
             let state = try await SpotifyService(token: token).playerState()
-            guard !Task.isCancelled else { return }
+            // review #100 F3: a sign-out can land between the await above and
+            // this line (stopPolling runs via onChange); a response that
+            // arrives in that gap must not resurrect the wiped display.
+            guard !Task.isCancelled, auth.isSignedIn else { return }
 
             let wasPlaying = isPlaying
             let angleNow = spinAngle(at: Date())   // capture BEFORE isPlaying mutates
@@ -411,42 +462,37 @@ final class PlayerViewModel: ObservableObject {
                     if !sh, shuffleSmart { shuffleSmart = false }   // smart implies shuffle on
                 }
                 lastSample = Date()
-            } else if hasSession, Date().timeIntervalSince(lastLiveSession) < 90 {
-                // v0.3.2: free mobile Spotify returns 204 a few seconds after
-                // PAUSE even though the app is still open. Keep the last track
-                // on screen (paused) instead of dropping to the dead panel;
-                // the play button escalates to context-restart if needed.
+            } else if hasSession {
+                // v0.6.20 (owner: "queue collapses mid-song — and music kept
+                // playing"; live probe: /me/player 204 for 10+ MINUTES while
+                // audio played): a 204 means the CONNECT DEVICE record
+                // desynced, not that the session died. The v0.3.2 90 s grace
+                // followed by the full reset is exactly the collapse the
+                // owner sees — it wiped track, pool and playOrder while the
+                // phone was still playing. A persistent 204 is now PAUSED:
+                // display, context pool and shuffle order survive until the
+                // user resumes (the play button's resume ladder,
+                // v0.3.4/v0.5.7, re-registers the device) or signs out.
+                // Once the desync is confirmed (>10 s without a live read)
+                // the device-queue bookkeeping is genuinely gone — a device
+                // re-registration wipes Spotify's queue — so local adds and
+                // the primed window are dropped; queueItems is left to
+                // refreshQueue (a quick blip that leaves the queue intact
+                // keeps the display). pendingQueueAdds survive: v0.3.5
+                // retries them on the next live sample.
                 if isPlaying { isPlaying = false }
-            } else if hasSession || isPlaying || track != nil || context != nil
-                        || !queueItems.isEmpty || !contextItems.isEmpty
-                        || !locallyQueued.isEmpty || !pendingQueueAdds.isEmpty
-                        || contextItemsURI != nil || lastContextFetch != nil {
-                // v0.6.10: only run the reset when something is still set —
-                // re-assigning nil/[] every second while idle published
-                // ~6 changes per tick for zero state change. v0.6.11 (#68
-                // F2): contextItemsURI/lastContextFetch added — a FAILED
-                // context fetch leaves them set with everything else clear,
-                // and the 30 s retry gate would then starve Up Next after
-                // the session died and the same playlist restarted.
-                hasSession = false
-                isPlaying = false
-                track = nil
-                queueItems = []
-                context = nil
-                contextItems = []
-                contextItemsURI = nil
-                lastContextFetch = nil
-                locallyQueued = []
-                pendingQueueAdds = []
-                primedAhead = []
-                // v0.6.16 review #88 M1: the shuffle branch keys on
-                // !playOrder.isEmpty, NOT on context — leaving the order
-                // alive after session death showed the whole previous
-                // context as ghost Up Next (and broke upNextIsEmpty's
-                // equivalence). Clear the order too.
-                playOrder = []
-                playOrderKeyFull = nil
-                playOrderBase = nil
+                if Date().timeIntervalSince(lastLiveSession) > 10 {
+                    // review #100 F4: entries still in pendingQueueAdds never
+                    // reached Spotify and flush on resume — keep them visible
+                    // in Up Next; only POSTed adds are genuinely gone (a
+                    // device re-registration wipes Spotify's queue).
+                    if !locallyQueued.isEmpty {
+                        locallyQueued.removeAll { t in
+                            !pendingQueueAdds.contains { $0.id == t.id }
+                        }
+                    }
+                    if !primedAhead.isEmpty { primedAhead = [] }
+                }
             }
             // v0.6.17 (owner: "cover shows the next song, then goes back to
             // the original, THEN the records roll"): arm the swap overlay in
@@ -486,6 +532,10 @@ final class PlayerViewModel: ObservableObject {
                 lastProgressWhilePlaying = progressMs
             }
             let endedByPosition = progressMs >= durationMs - 1500
+            // v0.6.20 review #100 F5: during a persistent-204 desync progress
+            // freezes, so a desync that began in the track's last 1.5 s costs
+            // one intermission + a silently-failed skip (noActiveDevice,
+            // v0.6.14) — deduped by endedHandledFor. Accepted.
             let endedByReset = progressMs < 1000
                 && Date().timeIntervalSince(lastWasPlayingAt) < 10
                 && lastProgressWhilePlaying >= durationMs - 3000
