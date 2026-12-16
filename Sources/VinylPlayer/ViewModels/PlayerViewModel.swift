@@ -370,7 +370,17 @@ final class PlayerViewModel: ObservableObject {
                 tail = playOrder.filter { $0.id != curID }
             }
             rest = realHead + freshAdds + tail
-            var seen = Set(rest.map(\.id))
+            // v0.6.23 THE ROOT CAUSE (owner diagnostics: order=244, all
+            // inputs healthy, upNext=1 — impossible unless rest is thrown
+            // away after being built). The old code pre-populated the
+            // first-wins dedup set with EVERY id already in rest
+            // (Set(rest.map(\.id))), so seen.insert(...) returned
+            // inserted=false for every element and the filter dropped ALL
+            // of rest — the queue was ALWAYS [current] whenever shuffle
+            // was on, present since v0.6.16. The dedup set must start
+            // EMPTY: first occurrence inserts (kept), later duplicates
+            // fail (dropped).
+            var seen = Set<String>()
             rest = rest.filter { seen.insert($0.id).inserted }
             out.append(contentsOf: rest)   // pending already folded in above
         } else {

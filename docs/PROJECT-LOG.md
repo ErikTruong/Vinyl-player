@@ -1263,3 +1263,33 @@ the key.
 Diagnostics panel stays until the owner confirms the fix.
 
 About ▸ 0.6.22.
+
+## 2026-12-15 — v0.6.23: THE root cause — self-emptying dedup (present since v0.6.16)
+
+Owner on 0.6.22: still upNext=1 with order=244 and every input
+healthy. That state is impossible unless rest is thrown away AFTER
+being built — and it was:
+
+    rest = realHead + freshAdds + tail
+    var seen = Set(rest.map(\.id))                    // pre-populated!
+    rest = rest.filter { seen.insert($0.id).inserted } // drops EVERYTHING
+
+The first-wins dedup idiom requires an EMPTY seed set: insert() returns
+inserted=true only for the first occurrence. Pre-populating seen with
+every id already in rest made every insert fail, so the filter kept
+nothing — rest was ALWAYS empty, the queue ALWAYS [current], for every
+track, whenever shuffle was on. Introduced by the v0.6.16 rewrite —
+exactly when the owner first reported "only showing 1 song". Every
+later report (4-second timing, post-change collapse, healthy-API
+diagnostics) was this one line wearing different costumes.
+
+Fix: seen starts empty. Mechanically verified by faithful port: owner
+state (pool 244, order 244, queue 20, primed 2) → OLD 1 row, NEW 244
+rows, duplicates collapse, current appears once.
+
+The v0.6.20 (204 desync), v0.6.22 (cyclic tail, memo key) fixes were
+each real bugs on real paths — but the queue collapse was this line.
+Lesson for reviewers: fuzz ports must copy the code VERBATIM — a port
+that "tidies" the line under test proves nothing.
+
+About ▸ 0.6.23.
