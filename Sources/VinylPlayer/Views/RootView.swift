@@ -261,26 +261,8 @@ struct SettingsView: View {
                     Button("Sign out of Spotify", role: .destructive) { auth.signOut() }
                 }
                 Section("About") {
-                    LabeledContent("App", value: "Vinyl Player 0.6.23")
+                    LabeledContent("App", value: "Vinyl Player 0.6.24")
                     LabeledContent("Playback", value: "Spotify Web API (dev mode)")
-                }
-                // v0.6.21: live view of the exact state Up Next renders from —
-                // the API side was probe-proven healthy while the queue stayed
-                // invisible, so the app must show its own inputs.
-                Section("Diagnostics") {
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(Array(vm.diagnosticsSnapshot.enumerated()), id: \.offset) { _, kv in
-                                HStack(alignment: .top, spacing: 6) {
-                                    Text(kv.0)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 78, alignment: .leading)
-                                    Text(kv.1)
-                                }
-                            }
-                        }
-                        .font(.system(size: 9, design: .monospaced))
-                    }
                 }
             }
             .navigationTitle("Settings")

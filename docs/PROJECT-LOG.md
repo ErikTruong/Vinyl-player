@@ -1293,3 +1293,22 @@ Lesson for reviewers: fuzz ports must copy the code VERBATIM — a port
 that "tidies" the line under test proves nothing.
 
 About ▸ 0.6.23.
+
+## 2026-12-15 — v0.6.24: owner confirmed the fix; Diagnostics panel removed + reviewer follow-ups
+
+Owner: "I do not see the issue anymore. I believe it is fixed." The
+v0.6.23 empty-seed dedup fix works on-device. As promised, the
+temporary Diagnostics panel (v0.6.21) is removed: Settings section,
+diagnosticsSnapshot, and the three lastXError recorders (catch blocks
+keep their real recovery behavior; only the diagnostic assignments
+go).
+
+Also folded in the two v0.6.23 reviewer follow-ups:
+1. primeQueue now wraps cyclically (pos modulo playOrder.count,
+   bounded by one full lap) — matching the v0.6.22 display wrap, so
+   the real queue keeps getting successors after the anchor wraps
+   past the end.
+2. Sign-out now clears the Up Next memo (upNextKey/upNextValue) along
+   with the rest of the account state.
+
+About ▸ 0.6.24.

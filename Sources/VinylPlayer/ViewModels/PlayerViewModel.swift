@@ -147,6 +147,11 @@ final class PlayerViewModel: ObservableObject {
                     self.playOrder = []
                     self.playOrderKeyFull = nil
                     self.playOrderBase = nil
+                    // v0.6.24 (review #103 follow-up): the Up Next memo must
+                    // die with the account too — a stale memo could otherwise
+                    // flash the previous user's list before the first sample.
+                    self.upNextKey = nil
+                    self.upNextValue = []
                     // review #100 F2/F6: previous user's history must not
                     // survive into the next account (skip-back would replay
                     // it), and the status line must not linger on login.
@@ -239,11 +244,19 @@ final class PlayerViewModel: ObservableObject {
         let anchorID = primedAhead.last?.id ?? curID
         guard let ai = playOrder.firstIndex(where: { $0.id == anchorID })
             ?? playOrder.firstIndex(where: { $0.id == curID }) else { return }
-        var pos = ai + 1
+        var pos = (ai + 1) % playOrder.count
         let queued = Set(queueItems.map(\.id))
-        while primedAhead.count < 2, pos < playOrder.count {
+        // v0.6.24 (review #102/#103 follow-up): the prime window wrapped the
+        // display cyclically in v0.6.22 but primeQueue still dead-ended at
+        // the last index — after the anchor wrapped, Spotify's real queue
+        // got no fresh successors and display/playback mismatched by one
+        // track until the next change. Prime cyclically too, bounded by one
+        // full lap so a fully-queued playlist cannot spin.
+        var lap = 0
+        while primedAhead.count < 2, lap < playOrder.count {
             let t = playOrder[pos]
-            pos += 1
+            pos = (pos + 1) % playOrder.count
+            lap += 1
             if primedAhead.contains(where: { $0.id == t.id })
                 || locallyQueued.contains(where: { $0.id == t.id })
                 || queued.contains(t.id) { continue }
@@ -637,14 +650,11 @@ final class PlayerViewModel: ObservableObject {
                 statusMessage = nil
             }
         } catch SpotifyError.unauthorized {
-            lastSampleError = "401"
             setStatus("Spotify session expired — sign in again.")
             auth.signOut()   // dead token: return to login instead of polling forever
         } catch SpotifyError.rateLimited(let retry) {
-            lastSampleError = "429/\(Int(retry))s"
             pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
-            lastSampleError = String(describing: error).prefix(48).description
             // transient network/API hiccup — keep last state, don't spam the UI
         }
     }
@@ -679,10 +689,8 @@ final class PlayerViewModel: ObservableObject {
         } catch SpotifyError.rateLimited(let retry) {
             // v0.6.11: same policy as refreshQueue/sample/run — honor
             // Retry-After instead of retrying into a 429.
-            lastPoolError = "429/\(Int(retry))s"
             pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
-            lastPoolError = String(describing: error).prefix(48).description
             // transient — the 30 s gate above allows a retry later
         }
     }
@@ -694,42 +702,6 @@ final class PlayerViewModel: ObservableObject {
         if let s = scrubPreviewMs { return s }
         guard isPlaying else { return progressMs }
         return min(progressMs + Int(date.timeIntervalSince(lastSample) * 1000), durationMs)
-    }
-
-    // MARK: - v0.6.21 Diagnostics
-    // Owner: queue still invisible on v0.6.20 while a live probe proved the
-    // API side is fully healthy (player 200, queue 20, pool 200/100). The
-    // truth is inside the app's own state; CI is the only compiler, so the
-    // app must show it. Settings ▸ Diagnostics renders diagnosticsSnapshot;
-    // read-only, touches no logic.
-
-    private(set) var lastSampleError: String?
-    private(set) var lastQueueError: String?
-    private(set) var lastPoolError: String?
-
-    var diagnosticsSnapshot: [(String, String)] {
-        let now = Date()
-        func ago(_ d: Date) -> String {
-            d == .distantPast ? "never" : String(format: "%.0fs", now.timeIntervalSince(d))
-        }
-        func short(_ s: String?) -> String { s.map { String($0.prefix(8)) } ?? "nil" }
-        let poolState: String
-        if contextItemsURI == nil { poolState = "nil" }
-        else if contextItemsURI == context?.uri { poolState = "match" }
-        else { poolState = "MISMATCH" }
-        let ctxDesc = context.map { "\($0.type ?? "?"):\(short($0.spotifyID))" } ?? "nil"
-        return [
-            ("session", hasSession ? (isPlaying ? "playing" : "paused") : "NONE"),
-            ("track", track?.name ?? "nil"),
-            ("shuffle", shuffle ? (shuffleSmart ? "smart" : "on") : "off"),
-            ("queue", "\(queueItems.count) head=\(queueItems.prefix(2).map { short($0.id) }.joined(separator: ","))"),
-            ("pool", "\(contextItems.count) loaded=\(poolState) ctx=\(ctxDesc)"),
-            ("bookkeep", "order=\(playOrder.count) primed=\(primedAhead.count) local=\(locallyQueued.count) pend=\(pendingQueueAdds.count)"),
-            ("upNext", "\(upNextItems.count) empty=\(upNextIsEmpty)"),
-            ("poll", "sample=\(ago(lastSample)) live=\(ago(lastLiveSession)) pauseLeft=\(max(0, Int(pollPauseUntil.timeIntervalSince(now))))s"),
-            ("poolFetch", "id=\(short(lastContextFetch)) at=\(ago(lastContextFetchAt))"),
-            ("errors", "s:\(lastSampleError ?? "-") q:\(lastQueueError ?? "-") p:\(lastPoolError ?? "-")")
-        ]
     }
 
     // MARK: - Actions
@@ -1139,10 +1111,8 @@ final class PlayerViewModel: ObservableObject {
             // v0.6.11: a 429 here must pause polling too — the old swallow-
             // everything catch let the poller keep hammering the queue
             // endpoint every tick while rate-limited (digging the hole).
-            lastQueueError = "429/\(Int(retry))s"
             pollPauseUntil = Date().addingTimeInterval(retry)
         } catch {
-            lastQueueError = String(describing: error).prefix(48).description
             // transient — keep last known queue
         }
     }
