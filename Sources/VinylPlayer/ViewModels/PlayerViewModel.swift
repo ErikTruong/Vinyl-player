@@ -208,19 +208,27 @@ final class PlayerViewModel: ObservableObject {
     }
 
     /// The single Up Next source consumed by QueueView, UpNextPanel and the
-    /// folded queue strip/column: the REAL queue whenever it has anything (v0.3.6 — it
-    /// often omits the current track, which used to get the whole list thrown
-    /// away in favor of playlist order, mismatching actual skip order), else
-    /// the playing playlist/album's tracks as a best guess.
+    /// folded queue strip/column: the REAL queue whenever it says anything
+    /// about the FUTURE (v0.3.6 — it often omits the current track, which
+    /// used to get the whole list thrown away in favor of playlist order,
+    /// mismatching actual skip order), else the playing playlist/album's
+    /// tracks as a best guess.
     /// v0.6.18 (owner: "queue disappears ~4 s after the first song starts"):
-    /// right after playback begins the endpoint often echoes the CURRENT
-    /// track as the queue's ONLY entry. "Has anything" then masked the fully
-    /// loaded playlist behind a one-item list → Up Next collapsed to the
-    /// current row (Playlist tab, reading the pool directly, stayed full).
-    /// The queue only counts as real when it holds something BEYOND the
-    /// current track; the echo falls through to the playlist pool instead.
+    /// right after playback begins the endpoint echoes the CURRENT track as
+    /// the queue's only entry — no future information.
+    /// v0.6.19 (owner: "works longer now, then collapses again"): after the
+    /// first track change the array can hold PAST tracks plus the current
+    /// one with nothing after it — [prev, current] — still zero future
+    /// information, but v0.6.18's "anything beyond current" test was fooled
+    /// by the stale prev. The queue is only real when it holds a track
+    /// AFTER the current one; when the current track is absent entirely,
+    /// the non-empty queue is the v0.3.6 successors-only shape and wins.
     var upNextSource: [Track] {
-        if queueItems.contains(where: { $0.id != track?.id }) { return queueItems }
+        if let idx = queueItems.firstIndex(where: { $0.id == track?.id }) {
+            if idx + 1 < queueItems.count { return queueItems }
+        } else if !queueItems.isEmpty {
+            return queueItems
+        }
         if !contextItems.isEmpty { return contextItems }
         return queueItems
     }

@@ -1146,3 +1146,25 @@ playlist pool. upNextIsEmpty equivalence holds (track==nil makes the
 filter pass every item, so the queue still wins exactly as before).
 
 About ▸ 0.6.18.
+
+## 2026-12-15 — v0.6.19: queue trust = "has a FUTURE track", not "has a track"
+
+Owner on 0.6.18 (screenshots, folded + unfolded): queue now survives
+the first song, but collapses to the current row again after the
+first track change.
+
+Same masking hole, second shape: after a track change the queue
+endpoint array can hold PAST tracks plus the current one with
+nothing after it — [prev, current]. v0.6.18 demoted only the
+[current]-only echo; a stale prev still satisfied "anything beyond
+current", the queue won, rotateToCurrent cut it to [current], and
+the filter emptied the tail. Zero future information either way.
+
+Rule made precise: the queue is real ONLY when it contains a track
+AFTER the current one (firstIndex(current)+1 < count). Current
+absent + non-empty queue = the v0.3.6 successors-only shape → still
+wins. Everything else falls through to the playlist pool.
+upNextIsEmpty equivalence holds: track==nil → firstIndex(nil-id) is
+nil → non-empty queue wins exactly as before.
+
+About ▸ 0.6.19.
