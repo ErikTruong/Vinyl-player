@@ -1124,3 +1124,25 @@ on a *playlist* context after this, the fetch itself is failing and
 the next step is surfacing that error instead of silence.
 
 About ▸ 0.6.17.
+
+## 2026-12-15 — v0.6.18: queue no longer collapses when the endpoint echoes
+
+Owner on 0.6.17: animation fixed ✓. Queue: long at launch, gone ~4 s
+after the first song starts; record/player keep working; the panel's
+Playlist tab (reads contextItems directly) stays full.
+
+Root cause chain: launch → contextItems loads → Up Next long. First
+refreshQueue lands (~1-4 s): Spotify's queue endpoint echoes the
+CURRENT track as the queue's only entry right after playback starts
+→ queueItems = [current]. upNextSource's v0.3.6 rule preferred ANY
+non-empty queue over the playlist pool → the one-item echo masked the
+full list → shuffle-off Up Next = rotateToCurrent([current]) minus
+current = nothing. (Shuffle ON was immune: its branch reads playOrder,
+not upNextSource — which is why earlier shuffle tests looked fine.)
+
+Fix: upNextSource only treats the queue as real when it contains
+something BEYOND the current track; the echo falls through to the
+playlist pool. upNextIsEmpty equivalence holds (track==nil makes the
+filter pass every item, so the queue still wins exactly as before).
+
+About ▸ 0.6.18.

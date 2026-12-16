@@ -212,9 +212,17 @@ final class PlayerViewModel: ObservableObject {
     /// often omits the current track, which used to get the whole list thrown
     /// away in favor of playlist order, mismatching actual skip order), else
     /// the playing playlist/album's tracks as a best guess.
+    /// v0.6.18 (owner: "queue disappears ~4 s after the first song starts"):
+    /// right after playback begins the endpoint often echoes the CURRENT
+    /// track as the queue's ONLY entry. "Has anything" then masked the fully
+    /// loaded playlist behind a one-item list → Up Next collapsed to the
+    /// current row (Playlist tab, reading the pool directly, stayed full).
+    /// The queue only counts as real when it holds something BEYOND the
+    /// current track; the echo falls through to the playlist pool instead.
     var upNextSource: [Track] {
-        if !queueItems.isEmpty { return queueItems }
-        return contextItems
+        if queueItems.contains(where: { $0.id != track?.id }) { return queueItems }
+        if !contextItems.isEmpty { return contextItems }
+        return queueItems
     }
 
     /// Up Next list: current track first (if any), then locally-queued adds
