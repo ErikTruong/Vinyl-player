@@ -1330,6 +1330,14 @@ SECURITY
   before URL-path interpolation (path-shift hardening).
 - Audits confirmed CLEAN: PKCE entropy/state, header-only tokens, TLS,
   zero secrets in all 104 git revisions, public IPA contains no secret.
+- CI compile fixes (2 rounds, both review-gated): Xcode 27.1 rejects
+  CIImage(uiImage:) — UIKit's initWithImage: now imports as
+  CIImage(image:) (failable). First fix moved construction to MainActor
+  (wrong diagnosis, same error); second used the compiler-prescribed
+  label; nil-CIImage falls through to the download path. Lesson: on
+  "no exact matches in call to initializer", read the candidate notes —
+  they name the expected labels. Green at 2abf13a; tag v0.6.25;
+  artifact 3,835,206 B.
 
 CORE LOGIC
 - C1 sample() coalescing (sampleInFlight): a skip fired 3–4 concurrent
