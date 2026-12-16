@@ -1211,3 +1211,28 @@ progress and the status line so nothing leaks across accounts (F2/F6);
 sample() drops a playerState response that lands after sign-out (F3);
 queue adds still pending POST survive the desync bookkeeping drop (F4);
 ended-watchdog-during-desync documented as accepted (F5).
+
+## 2026-12-15 — v0.6.21: Diagnostics panel — the API is healthy, the app must show its own truth
+
+Owner on 0.6.20: queue still invisible. Probe v2 (player + queue + the
+app's EXACT /items pool call every 3 s) recorded 11 minutes of fully
+healthy API state across several song changes — player 200 throughout
+(no 204 at all), queue steady 20 successors, pool 200/100 every poll —
+while the owner saw no queue. The collapse is inside the app's own
+state; static analysis of sample()/upNextItems cannot see which input
+is wrong on the device, and CI is the only compiler.
+
+Add Settings ▸ Diagnostics: a 1 s TimelineView rendering
+vm.diagnosticsSnapshot — session/playing, track, shuffle, queueItems
+count + head ids, pool count + loaded-for-context state (nil/match/
+MISMATCH), playOrder/primed/local/pending counts, upNextItems count +
+upNextIsEmpty, poll freshness (lastSample/lastLive/pauseLeft), pool
+fetch gate state, and the LAST ERROR caught by sample/refreshQueue/
+refreshContextTracks (previously all silently swallowed). Read-only:
+the only logic touch is storing a short error string in three catch
+blocks that already swallowed everything.
+
+Owner flow: install, reproduce, screenshot Settings ▸ Diagnostics while
+the queue is missing → the exact starved input is visible.
+
+About ▸ 0.6.21.
