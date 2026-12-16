@@ -38,9 +38,13 @@ final class TintStore: ObservableObject {
         // v0.6.25 audit C5: if ImageLoader already holds the full-size
         // cover (the disc loads it on every track change), average THAT
         // instead of downloading the identical JPEG a second time.
+        // CIImage(uiImage:) is built HERE on the MainActor (UIImage is
+        // MainActor-isolated — CI rejected it inside a detached closure)
+        // and handed off; CIContext/CIImage are documented thread-safe.
         if let cachedImg = ImageLoader.shared.image(for: url) {
+            let ci = CIImage(uiImage: cachedImg)
             Task { [weak self] in
-                let computed = await Self.averageColor(from: cachedImg)
+                let computed = await Task.detached(priority: .utility) { Self.average(ci: ci) }.value
                 guard let self, self.requestURL == url else { return }
                 if let computed { self.cache[url] = computed }
                 self.tint = computed
@@ -78,11 +82,6 @@ private extension TintStore {
         let b = Double(bitmap[2]) / 255.0
         // v0.4: rgb * 0.32 (was 0.16) — background was too dark, colour should pop.
         return Color(.sRGB, red: r * 0.32, green: g * 0.32, blue: b * 0.32, opacity: 1.0)
-    }
-
-    /// v0.6.25 C5: average an already-downloaded image (off-main).
-    nonisolated static func averageColor(from image: UIImage) async -> Color? {
-        await Task.detached(priority: .utility) { average(ci: CIImage(uiImage: image)) }.value
     }
 
     /// Download + CIAreaAverage off the main actor; returns colour ×0.32.
