@@ -40,6 +40,10 @@ targets:
         LSApplicationQueriesSchemes:
           - spotify
         ITSAppUsesNonExemptEncryption: false
+        # v0.6.26 (owner: 120 Hz record spin): Apple's documented iPhone
+        # unlock — without it Core Animation caps app animation at 60 Hz
+        # even on ProMotion hardware. iPad ignores this key.
+        CADisableMinimumFrameDurationOnPhone: true
 
 schemes:
   VinylPlayer:

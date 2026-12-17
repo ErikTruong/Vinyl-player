@@ -173,7 +173,13 @@ struct VinylScreen: View {
             // v0.6.5: keep it running during the swap choreography — the
             // arm lift/drop interpolation is clock-driven and the player is
             // paused throughout the swap.
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0,
+            // v0.6.26 (owner: 60 fps jitters): clock raised to 120 Hz.
+            // The panel promotion itself comes from the
+            // CADisableMinimumFrameDurationOnPhone Info.plist key (Apple's
+            // documented iPhone unlock — without it Core Animation caps
+            // third-party animation at 60 Hz). spinAngle() is a pure
+            // function of Date, so extra frames are pure smoothness.
+            TimelineView(.animation(minimumInterval: 1.0 / 120.0,
                                     paused: !vm.isPlaying && vm.swapPhase == .idle)) { tl in
                 VinylStage(vm: vm, now: tl.date)
             }

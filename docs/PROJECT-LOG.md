@@ -1376,3 +1376,23 @@ starvation), URL-scheme callback squatting (PKCE makes it inert),
 primeQueue curID skip from v0.6.24 review.
 
 About ▸ 0.6.25.
+
+## 2026-12-16 — v0.6.26: 120 Hz record spin (owner: "set the framerate to 120fps, it should fix the jitters")
+
+- Stage clock raised from `minimumInterval 1/60` to `1/120` in the
+  RootView stage TimelineView. spinAngle(at:) is a pure function of
+  Date (200 deg/s), so extra frames are pure smoothness, no state change.
+- `CADisableMinimumFrameDurationOnPhone: true` added to the generated
+  Info.plist (project.yml info.properties) — Apple's documented iPhone
+  unlock: without it Core Animation caps app animation at 60 Hz even on
+  ProMotion hardware (iPad ignores the key). Works since iOS 13.1, so
+  the iOS 16 deployment target is untouched.
+- REJECTED during review prep: a SwiftUI `View.preferredFrameRate`
+  modifier — it does not exist (verified against developer.apple.com;
+  SwiftUI has no native frame-rate-request API). The Info.plist key is
+  the supported path. Lesson: verify API existence against Apple docs
+  BEFORE writing the call — third time CI nearly paid for it.
+- Cost: stage subtree redraws up to 2x more often WHILE PLAYING ONLY —
+  the paused condition (idle + no swap) is untouched, so idle battery is
+  unaffected.
+- About ▸ 0.6.26.
